@@ -359,6 +359,73 @@ def test_log_match_styles_use_distinct_chart_colors_in_both_themes():
         assert backgrounds == list(SEVERITY_COLORS[theme].values())
 
 
+def test_tab_colors_have_readable_text_in_both_themes():
+    def contrast_ratio(foreground, background):
+        foreground_luminance = gui._relative_luminance(foreground)
+        background_luminance = gui._relative_luminance(background)
+        lighter, darker = sorted((foreground_luminance, background_luminance), reverse=True)
+        return (lighter + 0.05) / (darker + 0.05)
+
+    assert gui._UI_COLORS["panel"][0] == "#ffffff"
+    theme_colors = (
+        (0, ("#e8eef8", gui._UI_COLORS["tab_selected"][0])),
+        (1, ("#172338", gui._UI_COLORS["tab_selected"][1])),
+    )
+
+    for theme_index, backgrounds in theme_colors:
+        foreground = gui._UI_COLORS["tab_text"][theme_index]
+        assert all(contrast_ratio(foreground, background) >= 4.5 for background in backgrounds)
+
+
+def test_quest_text_wraplength_tracks_panel_resize_without_tk_display():
+    class FakeLabel:
+        def __init__(self):
+            self.options = {}
+
+        def configure(self, **options):
+            self.options.update(options)
+
+    app = object.__new__(gui.LogHuntApp)
+    labels = [FakeLabel() for _ in range(4)]
+    (
+        app.quest_prompt,
+        app.quest_answer_format,
+        app.quest_feedback,
+        app.quest_debrief,
+    ) = labels
+
+    gui.LogHuntApp._update_quest_feedback_wraplength(
+        app, type("Event", (), {"width": 324})()
+    )
+
+    assert [label.options["wraplength"] for label in labels] == [276] * 4
+
+
+def test_header_compacts_and_expands_without_tk_display():
+    class FakeFrame:
+        def __init__(self):
+            self.options = {}
+
+        def grid_configure(self, **options):
+            self.options.update(options)
+
+    app = object.__new__(gui.LogHuntApp)
+    app._header_compact_layout = None
+    app.header_brand = FakeFrame()
+    app.header_actions = FakeFrame()
+    app.header_text_controls = FakeFrame()
+
+    gui.LogHuntApp._layout_header(app, type("Event", (), {"width": 1000})())
+    assert app.header_actions.options["row"] == 1
+    assert app.header_actions.options["columnspan"] == 2
+    assert app.header_text_controls.options["row"] == 2
+
+    gui.LogHuntApp._layout_header(app, type("Event", (), {"width": 1250})())
+    assert app.header_brand.options["rowspan"] == 2
+    assert app.header_actions.options["row"] == 0
+    assert app.header_actions.options["column"] == 1
+
+
 def test_saved_investigation_display_includes_summary_metadata():
     investigation = Investigation(
         id=4,
@@ -430,3 +497,32 @@ def test_saved_report_restores_events_and_matches_with_shared_event_objects():
     assert matches[0].event is events[0]
     assert matches[0].rule_name == "SSH failures"
     assert matches[0].severity == "critical"
+
+
+def test_saved_report_restores_matches_for_each_duplicate_event():
+    timestamp = datetime(2026, 12, 27, 19, 20, tzinfo=timezone.utc).isoformat()
+    event = {
+        "timestamp": timestamp,
+        "log_type": "auth",
+        "source_ip": "198.51.100.20",
+        "severity_hint": "high",
+        "raw_line": "Failed password from 198.51.100.20",
+    }
+    report_data = {
+        "events": [event, event],
+        "matched_rules": [
+            {"event": event, "rule_name": "SSH failures", "severity": "high"},
+            {"event": event, "rule_name": "Critical SSH failures", "severity": "critical"},
+            {"event": event, "rule_name": "SSH failures", "severity": "high"},
+            {"event": event, "rule_name": "Critical SSH failures", "severity": "critical"},
+        ],
+    }
+
+    events, matches = _restore_report_events(report_data)
+
+    assert len(events) == 2
+    assert len(matches) == 4
+    assert matches[0].event is events[0]
+    assert matches[1].event is events[0]
+    assert matches[2].event is events[1]
+    assert matches[3].event is events[1]

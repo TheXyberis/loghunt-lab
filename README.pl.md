@@ -16,8 +16,27 @@ Aplikacja jest przeznaczona dla uczniów i początkujących osób uczących się
 - Tworzenie, edytowanie, wyszukiwanie, filtrowanie, importowanie i eksportowanie reguł wykrywania opartych na wyrażeniach regularnych.
 - 14 zadań dochodzeniowych o rosnącym poziomie trudności w pięciu scenariuszach; na podstawie zaimportowanych logów dostępne są również zadania, dla których znaleziono dowody. Po odpowiedzi aplikacja pokazuje wyjaśnienie i odnośniki do konkretnych wierszy logu.
 - Wykresy statystyk zdarzeń i dopasowań oraz ciemny i jasny motyw.
+- Regulację rozmiaru tekstu od 80% do 160%; ustawienie jest zapisywane lokalnie.
 - Zapisywanie pełnych dochodzeń, ponowne otwieranie zapisanych zdarzeń i dopasowań w aplikacji oraz eksport wyników do CSV, JSON, Markdown lub drukowalnego PDF.
 - Opcjonalne powiadomienia systemu Linux o wykryciu dopasowań o krytycznym poziomie ważności.
+
+## Jak działają zadania
+
+Wybierz wygenerowany scenariusz albo zaimportuj obsługiwany log. Zadanie jest dostępne tylko wtedy, gdy wczytane dane zawierają dowody potrzebne do udzielenia odpowiedzi. Po wysłaniu odpowiedzi aplikacja od razu pokazuje informację zwrotną, krótkie wyjaśnienie i odwołania do numerów wierszy w oryginalnym logu. Czternaście zadań ma poziomy Beginner, Intermediate i Advanced; dotyczą nieudanych i udanych logowań SSH, aktywności `sudo`, skanowania portów UFW, podejrzanych żądań WWW oraz błędów `cron`. Zaimportowane logi udostępniają tylko zadania, dla których parser potrafi znaleźć wystarczające dowody. Postęp i liczba prób są zerowane przy ponownym uruchomieniu aplikacji.
+
+## Przykładowe reguły wykrywania
+
+Dodaj je w karcie **Detection Rules**. Wzorce są wyrażeniami regularnymi wyszukiwanymi w surowym wierszu logu. Podczas tworzenia reguły wybierz podany typ logu i poziom ważności.
+
+| Przykład reguły | Typ logu | Wzorzec regex | Co wykrywa |
+| --- | --- | --- | --- |
+| Nieudane logowania SSH | `auth` | `Failed password for .* from \S+ port \d+ ssh2` | Nieudaną autoryzację SSH hasłem |
+| Zablokowane próby UFW | `ufw` | `\[UFW BLOCK\].*SRC=\S+.*DPT=\d+` | Zablokowany ruch z adresem źródłowym i portem docelowym |
+| Podejrzane próby WWW | `nginx` | `(?:UNION(?:%20|\s)+SELECT|/\.\./|%27.*OR)` | Typowe ślady SQL injection i path traversal |
+| Wrażliwe polecenie sudo | `auth` | `sudo:.*COMMAND=.*/etc/shadow` | Polecenie sudo odwołujące się do pliku haseł shadow |
+| Błąd wyjścia zadania cron | `auth` | `CROND\[.*\].*(?:CMDOUT|No space left on device)` | Wyjście polecenia cron lub brak miejsca na dysku |
+
+To przykłady edukacyjne, a nie gotowe reguły produkcyjne. Dopasuj wyrażenia do formatu logów i środowiska, które analizujesz.
 
 ## Jak projekt realizuje wymagania zadania?
 
@@ -28,6 +47,13 @@ Aplikacja jest przeznaczona dla uczniów i początkujących osób uczących się
 - **Dodatkowe funkcje:** Wykresy analityczne, eksport raportów, ciemny i jasny motyw, opcjonalne powiadomienia oraz automatyczne testy.
 
 Aplikacja służy do nauki. Generowane logi są syntetyczne, a wyników analizy nie należy traktować jako produkcyjnych alertów bezpieczeństwa.
+
+## Znane ograniczenia
+
+- Analiza działa offline i obsługuje opisane formaty `auth.log`/SSH, nginx access oraz UFW; nie importuje Windows Event Logs ani dowolnych formatów producentów.
+- Wpisy `cron` zwykle nie zawierają sieciowego adresu źródłowego, dlatego liczba **Source IPs** może wynosić `0` dla zbioru zawierającego wyłącznie logi cron.
+- Powiadomienia w Linuksie wymagają opcjonalnego programu `notify-send`; nie są dostępne w kompilacji dla Windows.
+- Okna dialogowe CustomTkinter mogą być przycięte na wyjątkowo wąskich ekranach. Główne okno ma minimalną szerokość 1000 pikseli i zmienia układ elementów nagłówka przy zmniejszeniu szerokości.
 
 ## Technologie
 

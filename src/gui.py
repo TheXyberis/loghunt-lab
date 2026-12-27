@@ -49,6 +49,18 @@ _MAX_TEXT_SCALE = 1.6
 _TEXT_SCALE_STEP = 0.1
 _LOG_PAGE_SIZE = 500
 _LOG_SEARCH_DELAY_MS = 180
+_UI_COLORS = {
+    "accent": ("#2563eb", "#3b82f6"),
+    "accent_hover": ("#1d4ed8", "#2563eb"),
+    "tab_text": ("#0f172a", "#f1f5f9"),
+    "tab_selected": ("#60a5fa", "#2563eb"),
+    "tab_selected_hover": ("#3b82f6", "#1d4ed8"),
+    "header": "#111827",
+    "header_muted": "#cbd5e1",
+    "panel": ("#ffffff", "#131e30"),
+    "border": ("#dbe4f0", "#29384d"),
+    "muted": ("#64748b", "#9aaac0"),
+}
 
 
 def _parse_log_lines(lines: List[str]) -> Tuple[Optional[str], List[LogEvent]]:
@@ -254,9 +266,13 @@ def _restore_report_events(report_data: object) -> Tuple[List[LogEvent], List[Ru
             event = _event_from_report(item)
             if event is not None:
                 events.append(event)
-    event_by_key = {_report_event_key(event): event for event in events}
-    matches = []
+    events_by_key: Dict[tuple, List[LogEvent]] = {}
+    for event in events:
+        events_by_key.setdefault(_report_event_key(event), []).append(event)
+
     raw_matches = report_data.get("matched_rules", [])
+    valid_matches = []
+    match_counts: Dict[tuple, int] = {}
     if isinstance(raw_matches, list):
         for item in raw_matches:
             if not isinstance(item, dict):
@@ -270,8 +286,24 @@ def _restore_report_events(report_data: object) -> Tuple[List[LogEvent], List[Ru
                 or not isinstance(severity, str)
             ):
                 continue
-            event = event_by_key.get(_report_event_key(event), event)
-            matches.append(RuleMatch(event, rule_name, severity))
+            event_key = _report_event_key(event)
+            valid_matches.append((event, event_key, rule_name, severity))
+            match_counts[event_key] = match_counts.get(event_key, 0) + 1
+
+    matches = []
+    match_offsets: Dict[tuple, int] = {}
+    for event, event_key, rule_name, severity in valid_matches:
+        matching_events = events_by_key.get(event_key, [event])
+        match_offset = match_offsets.get(event_key, 0)
+        match_offsets[event_key] = match_offset + 1
+        event_count = len(matching_events)
+        total_matches = match_counts[event_key]
+        if event_count > 1 and total_matches % event_count == 0:
+            matches_per_event = total_matches // event_count
+            event_index = min(match_offset // matches_per_event, event_count - 1)
+        else:
+            event_index = match_offset % event_count
+        matches.append(RuleMatch(matching_events[event_index], rule_name, severity))
     return events, matches
 
 
@@ -323,57 +355,139 @@ class LogHuntApp(ctk.CTk):
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(1, weight=1)
 
-        top_bar = ctk.CTkFrame(self, corner_radius=0)
+        top_bar = ctk.CTkFrame(self, corner_radius=0, fg_color=_UI_COLORS["header"])
         top_bar.grid(row=0, column=0, sticky="ew")
         top_bar.grid_columnconfigure(0, weight=1)
+        self._header_compact_layout = None
+        brand = ctk.CTkFrame(top_bar, fg_color="transparent")
+        self.header_brand = brand
+        brand.grid(row=0, column=0, rowspan=2, padx=22, pady=14, sticky="w")
+        logo_mark = ctk.CTkFrame(
+            brand,
+            width=44,
+            height=44,
+            corner_radius=12,
+            fg_color=_UI_COLORS["accent"],
+        )
+        logo_mark.pack(side="left", padx=(0, 12))
+        logo_mark.pack_propagate(False)
         ctk.CTkLabel(
-            top_bar, text="LogHunt Lab", font=ctk.CTkFont(size=22, weight="bold")
-        ).grid(row=0, column=0, padx=18, pady=12, sticky="w")
+            logo_mark,
+            text="LH",
+            font=ctk.CTkFont(size=16, weight="bold"),
+            text_color="#ffffff",
+        ).pack(expand=True)
+        brand_text = ctk.CTkFrame(brand, fg_color="transparent")
+        brand_text.pack(side="left")
+        ctk.CTkLabel(
+            brand_text,
+            text="LogHunt Lab",
+            font=ctk.CTkFont(size=23, weight="bold"),
+            text_color="#ffffff",
+        ).pack(anchor="w")
+        ctk.CTkLabel(
+            brand_text,
+            text="OFFLINE LOG ANALYSIS  ·  LEARN BY INVESTIGATING",
+            font=ctk.CTkFont(size=10, weight="bold"),
+            text_color=_UI_COLORS["header_muted"],
+        ).pack(anchor="w", pady=(1, 0))
 
         actions = ctk.CTkFrame(top_bar, fg_color="transparent")
-        actions.grid(row=0, column=1, padx=12, pady=8, sticky="e")
-        ctk.CTkButton(actions, text="Import Log", command=self._import_log).pack(
-            side="left", padx=4
-        )
+        self.header_actions = actions
+        actions.grid(row=0, column=1, padx=(8, 18), pady=(12, 4), sticky="e")
+        ctk.CTkButton(
+            actions,
+            text="Import Log",
+            command=self._import_log,
+            height=36,
+            corner_radius=9,
+            fg_color="#263449",
+            hover_color="#34465f",
+        ).pack(side="left", padx=4)
         self.scenario_menu = ctk.CTkOptionMenu(
             actions,
             values=list(_SCENARIOS_BY_LABEL),
             width=160,
+            height=36,
+            corner_radius=9,
         )
         self.scenario_menu.set("SSH Brute Force")
         self.scenario_menu.pack(side="left", padx=4)
         ctk.CTkButton(
-            actions, text="Generate Scenario", command=self._generate_scenario
+            actions,
+            text="Generate Scenario",
+            command=self._generate_scenario,
+            height=36,
+            corner_radius=9,
+            fg_color=_UI_COLORS["accent"],
+            hover_color=_UI_COLORS["accent_hover"],
         ).pack(side="left", padx=4)
-        ctk.CTkButton(actions, text="Run Rules", command=self._run_rules).pack(
-            side="left", padx=4
-        )
+        ctk.CTkButton(
+            actions,
+            text="Run Rules",
+            command=self._run_rules,
+            height=36,
+            corner_radius=9,
+            fg_color="#0f766e",
+            hover_color="#0d625b",
+        ).pack(side="left", padx=4)
         self.theme_button = ctk.CTkButton(
-            actions, command=self._toggle_theme, width=145
+            actions,
+            command=self._toggle_theme,
+            width=145,
+            height=36,
+            corner_radius=9,
+            fg_color="#263449",
+            hover_color="#34465f",
         )
         self.theme_button.pack(side="left", padx=4)
         self._update_theme_button()
         text_controls = ctk.CTkFrame(top_bar, fg_color="transparent")
-        text_controls.grid(row=1, column=1, padx=16, pady=(0, 8), sticky="e")
+        self.header_text_controls = text_controls
+        text_controls.grid(row=1, column=1, padx=22, pady=(0, 10), sticky="e")
         self.text_scale_label = ctk.CTkLabel(
-            text_controls, text=self._text_scale_text()
+            text_controls,
+            text=self._text_scale_text(),
+            text_color=_UI_COLORS["header_muted"],
         )
         self.text_scale_label.pack(side="left", padx=(8, 2))
         ctk.CTkButton(
             text_controls,
             text="A−",
             width=38,
+            height=28,
+            corner_radius=8,
+            fg_color="#263449",
+            hover_color="#34465f",
             command=lambda: self._adjust_text_scale(-_TEXT_SCALE_STEP),
         ).pack(side="left", padx=2)
+        top_bar.bind("<Configure>", self._layout_header)
         ctk.CTkButton(
             text_controls,
             text="A+",
             width=38,
+            height=28,
+            corner_radius=8,
+            fg_color="#263449",
+            hover_color="#34465f",
             command=lambda: self._adjust_text_scale(_TEXT_SCALE_STEP),
         ).pack(side="left", padx=2)
 
-        self.tabs = ctk.CTkTabview(self)
-        self.tabs.grid(row=1, column=0, padx=12, pady=(0, 12), sticky="nsew")
+        self.tabs = ctk.CTkTabview(
+            self,
+            corner_radius=14,
+            border_width=1,
+            fg_color=_UI_COLORS["panel"],
+            border_color=_UI_COLORS["border"],
+            segmented_button_fg_color=("#e8eef8", "#172338"),
+            segmented_button_selected_color=_UI_COLORS["tab_selected"],
+            segmented_button_selected_hover_color=_UI_COLORS["tab_selected_hover"],
+            segmented_button_unselected_color=("#e8eef8", "#172338"),
+            segmented_button_unselected_hover_color=("#dbe6f5", "#24334a"),
+            segmented_button_font=ctk.CTkFont(size=13, weight="bold"),
+            text_color=_UI_COLORS["tab_text"],
+        )
+        self.tabs.grid(row=1, column=0, padx=18, pady=16, sticky="nsew")
         self.logs_tab = self.tabs.add("Logs")
         self.rules_tab = self.tabs.add("Detection Rules")
         self.quests_tab = self.tabs.add("Quests")
@@ -385,23 +499,77 @@ class LogHuntApp(ctk.CTk):
         self._build_analytics_tab()
         self._build_saved_investigations_tab()
 
+    def _add_section_heading(self, parent, title: str, subtitle: str, row: int) -> None:
+        heading = ctk.CTkFrame(parent, fg_color="transparent")
+        heading.grid(row=row, column=0, padx=12, pady=(14, 4), sticky="ew")
+        ctk.CTkLabel(
+            heading,
+            text=title,
+            font=ctk.CTkFont(size=21, weight="bold"),
+            anchor="w",
+        ).pack(anchor="w")
+        ctk.CTkLabel(
+            heading,
+            text=subtitle,
+            font=ctk.CTkFont(size=12),
+            text_color=_UI_COLORS["muted"],
+            anchor="w",
+        ).pack(anchor="w", pady=(2, 0))
+
+    def _layout_header(self, event) -> None:
+        compact = event.width < 1160
+        if compact == self._header_compact_layout:
+            return
+        self._header_compact_layout = compact
+        if compact:
+            self.header_brand.grid_configure(
+                row=0, column=0, rowspan=1, columnspan=2, sticky="w"
+            )
+            self.header_actions.grid_configure(
+                row=1, column=0, columnspan=2, padx=18, pady=(0, 4), sticky="w"
+            )
+            self.header_text_controls.grid_configure(
+                row=2, column=0, columnspan=2, padx=18, pady=(0, 10), sticky="e"
+            )
+        else:
+            self.header_brand.grid_configure(
+                row=0, column=0, rowspan=2, columnspan=1, padx=22, pady=14, sticky="w"
+            )
+            self.header_actions.grid_configure(
+                row=0, column=1, columnspan=1, padx=(8, 18), pady=(12, 4), sticky="e"
+            )
+            self.header_text_controls.grid_configure(
+                row=1, column=1, columnspan=1, padx=22, pady=(0, 10), sticky="e"
+            )
+
     def _build_logs_tab(self) -> None:
         self.logs_tab.grid_columnconfigure(0, weight=1)
-        self.logs_tab.grid_rowconfigure(1, weight=1)
+        self.logs_tab.grid_rowconfigure(2, weight=1)
+        self._add_section_heading(
+            self.logs_tab,
+            "Log Explorer",
+            "Search parsed events and review detections highlighted by severity.",
+            0,
+        )
         search_row = ctk.CTkFrame(self.logs_tab, fg_color="transparent")
-        search_row.grid(row=0, column=0, sticky="ew", padx=8, pady=8)
+        search_row.grid(row=1, column=0, sticky="ew", padx=12, pady=8)
         search_row.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(search_row, text="Search logs:").grid(
             row=0, column=0, padx=(0, 8)
         )
         self.log_search = ctk.CTkEntry(
-            search_row, placeholder_text="Search text, IP address, or event"
+            search_row,
+            placeholder_text="Search text, IP address, or event",
+            height=38,
+            corner_radius=9,
         )
         self.log_search.grid(row=0, column=1, sticky="ew")
         self.log_search.bind("<KeyRelease>", self._schedule_log_search)
 
-        self.log_text = ctk.CTkTextbox(self.logs_tab, wrap="none")
-        self.log_text.grid(row=1, column=0, padx=8, sticky="nsew")
+        self.log_text = ctk.CTkTextbox(
+            self.logs_tab, wrap="none", corner_radius=10, border_width=1
+        )
+        self.log_text.grid(row=2, column=0, padx=12, pady=4, sticky="nsew")
         self.log_text._textbox.bind(
             "<Button-4>", lambda _event: self._scroll_log_text(-3), add="+"
         )
@@ -409,11 +577,12 @@ class LogHuntApp(ctk.CTk):
             "<Button-5>", lambda _event: self._scroll_log_text(3), add="+"
         )
         page_controls = ctk.CTkFrame(self.logs_tab, fg_color="transparent")
-        page_controls.grid(row=2, column=0, padx=8, pady=(4, 0), sticky="ew")
+        page_controls.grid(row=3, column=0, padx=12, pady=(8, 2), sticky="ew")
         self.previous_log_page_button = ctk.CTkButton(
             page_controls,
             text="Previous",
             width=100,
+            corner_radius=8,
             command=lambda: self._change_log_page(-1),
         )
         self.previous_log_page_button.pack(side="left", padx=(0, 8))
@@ -423,21 +592,33 @@ class LogHuntApp(ctk.CTk):
             page_controls,
             text="Next",
             width=100,
+            corner_radius=8,
             command=lambda: self._change_log_page(1),
         )
         self.next_log_page_button.pack(side="right", padx=(8, 0))
         self.log_status = ctk.CTkLabel(
-            self.logs_tab, text="No log data loaded", anchor="w"
+            self.logs_tab,
+            text="No log data loaded",
+            anchor="w",
+            text_color=_UI_COLORS["muted"],
         )
-        self.log_status.grid(row=3, column=0, padx=8, pady=8, sticky="ew")
+        self.log_status.grid(row=4, column=0, padx=14, pady=(2, 10), sticky="ew")
 
     def _build_rules_tab(self) -> None:
         self.rules_tab.grid_columnconfigure(0, weight=1)
-        self.rules_tab.grid_rowconfigure(1, weight=1)
+        self.rules_tab.grid_rowconfigure(2, weight=1)
+        self._add_section_heading(
+            self.rules_tab,
+            "Detection Rules",
+            "Create and manage the patterns used to flag suspicious log events.",
+            0,
+        )
         toolbar = ctk.CTkFrame(self.rules_tab, fg_color="transparent")
-        toolbar.grid(row=0, column=0, sticky="ew", padx=8, pady=8)
+        toolbar.grid(row=1, column=0, sticky="ew", padx=12, pady=8)
         toolbar.grid_columnconfigure(0, weight=1)
-        self.rule_search = ctk.CTkEntry(toolbar, placeholder_text="Search rules")
+        self.rule_search = ctk.CTkEntry(
+            toolbar, placeholder_text="Search rules", height=38, corner_radius=9
+        )
         self.rule_search.grid(row=0, column=0, padx=(0, 6), sticky="ew")
         self.rule_search.bind("<KeyRelease>", self._schedule_rule_search)
         self.rule_type_filter = ctk.CTkOptionMenu(
@@ -466,10 +647,12 @@ class LogHuntApp(ctk.CTk):
             row=0, column=5, padx=4
         )
         self.rules_list = ctk.CTkScrollableFrame(self.rules_tab)
-        self.rules_list.grid(row=1, column=0, padx=8, pady=(0, 8), sticky="nsew")
+        self.rules_list.grid(row=2, column=0, padx=12, pady=(0, 8), sticky="nsew")
         rule_footer = ctk.CTkFrame(self.rules_tab, fg_color="transparent")
-        rule_footer.grid(row=2, column=0, padx=8, pady=(0, 8), sticky="ew")
-        self.rule_status = ctk.CTkLabel(rule_footer, text="", anchor="w")
+        rule_footer.grid(row=3, column=0, padx=12, pady=(0, 10), sticky="ew")
+        self.rule_status = ctk.CTkLabel(
+            rule_footer, text="", anchor="w", text_color=_UI_COLORS["muted"]
+        )
         self.rule_status.pack(side="left", fill="x", expand=True)
         ctk.CTkButton(
             rule_footer,
@@ -486,8 +669,21 @@ class LogHuntApp(ctk.CTk):
 
     def _build_quests_tab(self) -> None:
         self.quests_tab.grid_columnconfigure(0, weight=1)
-        quest_frame = ctk.CTkFrame(self.quests_tab)
-        quest_frame.grid(row=0, column=0, padx=30, pady=30, sticky="new")
+        self.quests_tab.grid_rowconfigure(1, weight=1)
+        self._add_section_heading(
+            self.quests_tab,
+            "Investigation Quests",
+            "Practice reading evidence, forming a hypothesis, and explaining your answer.",
+            0,
+        )
+        quest_frame = ctk.CTkScrollableFrame(
+            self.quests_tab,
+            corner_radius=14,
+            border_width=1,
+            border_color=_UI_COLORS["border"],
+            fg_color=_UI_COLORS["panel"],
+        )
+        quest_frame.grid(row=1, column=0, padx=12, pady=8, sticky="nsew")
         quest_frame.grid_columnconfigure(0, weight=1)
         ordered_quests = sorted(BUILT_IN_QUESTS, key=lambda quest: quest.difficulty)
         self.quest_by_title = {quest.title: quest for quest in ordered_quests}
@@ -496,66 +692,81 @@ class LogHuntApp(ctk.CTk):
             values=list(self.quest_by_title),
             command=self._quest_selected,
             width=300,
+            height=38,
+            corner_radius=9,
         )
-        self.quest_selector.grid(row=0, column=0, padx=20, pady=(20, 12), sticky="w")
+        self.quest_selector.grid(row=0, column=0, padx=18, pady=(12, 8), sticky="w")
         self.quest_prompt = ctk.CTkLabel(
             quest_frame,
             text="Select a quest to begin.",
             wraplength=800,
             justify="left",
             anchor="w",
+            font=ctk.CTkFont(size=16, weight="bold"),
         )
-        self.quest_prompt.grid(row=1, column=0, padx=20, pady=12, sticky="ew")
+        self.quest_prompt.grid(row=1, column=0, padx=18, pady=8, sticky="ew")
         ctk.CTkLabel(quest_frame, text="Your answer:").grid(
-            row=2, column=0, padx=20, pady=(12, 4), sticky="w"
+            row=2, column=0, padx=18, pady=(8, 2), sticky="w"
         )
         self.quest_answer = ctk.CTkEntry(
-            quest_frame, placeholder_text="Type your answer"
+            quest_frame,
+            placeholder_text="Type your answer",
+            height=40,
+            corner_radius=9,
         )
-        self.quest_answer.grid(row=3, column=0, padx=20, pady=4, sticky="ew")
+        self.quest_answer.grid(row=3, column=0, padx=18, pady=(4, 2), sticky="ew")
         self.quest_answer_format = ctk.CTkLabel(
             quest_frame, text="", wraplength=800, justify="left", anchor="w"
         )
-        self.quest_answer_format.grid(row=4, column=0, padx=20, pady=(2, 4), sticky="ew")
+        self.quest_answer_format.grid(row=4, column=0, padx=18, pady=(1, 3), sticky="ew")
         self.check_answer_button = ctk.CTkButton(
             quest_frame, text="Check Answer", command=self._check_answer
         )
-        self.check_answer_button.grid(row=5, column=0, padx=20, pady=12, sticky="w")
+        self.check_answer_button.grid(row=5, column=0, padx=18, pady=(8, 4), sticky="w")
         self.quest_feedback = ctk.CTkLabel(
             quest_frame, text="", wraplength=800, justify="left", anchor="w"
         )
-        self.quest_feedback.grid(row=6, column=0, padx=20, pady=8, sticky="ew")
+        self.quest_feedback.grid(row=6, column=0, padx=18, pady=4, sticky="ew")
         self.quest_debrief = ctk.CTkLabel(
             quest_frame, text="", wraplength=800, justify="left", anchor="w"
         )
-        self.quest_debrief.grid(row=7, column=0, padx=20, pady=8, sticky="ew")
+        self.quest_debrief.grid(row=7, column=0, padx=18, pady=4, sticky="ew")
         quest_frame.bind("<Configure>", self._update_quest_feedback_wraplength)
         self.quest_progress = ctk.CTkProgressBar(quest_frame, width=300)
-        self.quest_progress.grid(row=8, column=0, padx=20, pady=(12, 4), sticky="ew")
+        self.quest_progress.grid(row=8, column=0, padx=18, pady=(6, 2), sticky="ew")
+        self.quest_progress.configure(progress_color=_UI_COLORS["accent"])
         self.quest_progress_label = ctk.CTkLabel(quest_frame, text="")
-        self.quest_progress_label.grid(row=9, column=0, padx=20, pady=(4, 20), sticky="w")
+        self.quest_progress_label.grid(row=9, column=0, padx=18, pady=(4, 8), sticky="w")
 
     def _build_analytics_tab(self) -> None:
         self.analytics_tab.grid_columnconfigure(0, weight=1)
-        self.analytics_tab.grid_rowconfigure(1, weight=1)
+        self.analytics_tab.grid_rowconfigure(2, weight=1)
+        self._add_section_heading(
+            self.analytics_tab,
+            "Analytics & Report",
+            "Get a quick overview of this dataset and export an investigation report.",
+            0,
+        )
         counters = ctk.CTkFrame(self.analytics_tab, fg_color="transparent")
-        counters.grid(row=0, column=0, padx=8, pady=8, sticky="ew")
+        counters.grid(row=1, column=0, padx=12, pady=8, sticky="ew")
         for column in range(3):
             counters.grid_columnconfigure(column, weight=1)
-        self.event_count_label = ctk.CTkLabel(counters, text="Events: 0")
-        self.event_count_label.grid(row=0, column=0, padx=8)
-        self.match_count_label = ctk.CTkLabel(counters, text="Rule matches: 0")
-        self.match_count_label.grid(row=0, column=1, padx=8)
-        self.source_count_label = ctk.CTkLabel(counters, text="Source IPs: 0")
-        self.source_count_label.grid(row=0, column=2, padx=8)
+        self.event_count_label = self._create_metric_card(counters, 0, "Events")
+        self.match_count_label = self._create_metric_card(counters, 1, "Rule matches")
+        self.source_count_label = self._create_metric_card(counters, 2, "Source IPs")
 
-        self.chart_frame = ctk.CTkFrame(self.analytics_tab)
-        self.chart_frame.grid(row=1, column=0, padx=8, sticky="nsew")
+        self.chart_frame = ctk.CTkFrame(
+            self.analytics_tab,
+            corner_radius=12,
+            border_width=1,
+            border_color=_UI_COLORS["border"],
+        )
+        self.chart_frame.grid(row=2, column=0, padx=12, pady=4, sticky="nsew")
         self.chart_frame.grid_columnconfigure(0, weight=1)
         self.chart_frame.grid_rowconfigure(0, weight=1)
 
         export_bar = ctk.CTkFrame(self.analytics_tab, fg_color="transparent")
-        export_bar.grid(row=2, column=0, padx=8, pady=8, sticky="ew")
+        export_bar.grid(row=3, column=0, padx=12, pady=8, sticky="ew")
         ctk.CTkButton(
             export_bar,
             text="Save Investigation",
@@ -597,13 +808,43 @@ class LogHuntApp(ctk.CTk):
             ),
             anchor="w",
             text_color="#9ca3af" if self.dark_mode else "#6b7280",
-        ).grid(row=3, column=0, padx=12, pady=(0, 8), sticky="ew")
+        ).grid(row=4, column=0, padx=14, pady=(0, 10), sticky="ew")
+
+    def _create_metric_card(self, parent, column: int, title: str):
+        card = ctk.CTkFrame(
+            parent,
+            corner_radius=12,
+            border_width=1,
+            border_color=_UI_COLORS["border"],
+            fg_color=_UI_COLORS["panel"],
+        )
+        card.grid(row=0, column=column, padx=5, sticky="ew")
+        ctk.CTkLabel(
+            card,
+            text=title.upper(),
+            font=ctk.CTkFont(size=10, weight="bold"),
+            text_color=_UI_COLORS["muted"],
+        ).pack(anchor="w", padx=14, pady=(10, 0))
+        value = ctk.CTkLabel(
+            card,
+            text="0",
+            font=ctk.CTkFont(size=24, weight="bold"),
+            anchor="w",
+        )
+        value.pack(anchor="w", padx=14, pady=(0, 10))
+        return value
 
     def _build_saved_investigations_tab(self) -> None:
         self.investigations_tab.grid_columnconfigure(0, weight=1)
-        self.investigations_tab.grid_rowconfigure(1, weight=1)
+        self.investigations_tab.grid_rowconfigure(2, weight=1)
+        self._add_section_heading(
+            self.investigations_tab,
+            "Saved Investigations",
+            "Reopen a previous case, review its summary, or remove an old record.",
+            0,
+        )
         toolbar = ctk.CTkFrame(self.investigations_tab, fg_color="transparent")
-        toolbar.grid(row=0, column=0, padx=8, pady=8, sticky="ew")
+        toolbar.grid(row=1, column=0, padx=12, pady=8, sticky="ew")
         ctk.CTkLabel(
             toolbar,
             text="Select a saved investigation to view its summary.",
@@ -615,11 +856,17 @@ class LogHuntApp(ctk.CTk):
 
         self.investigations_list = ctk.CTkScrollableFrame(self.investigations_tab)
         self.investigations_list.grid(
-            row=1, column=0, padx=8, pady=(0, 8), sticky="nsew"
+            row=2, column=0, padx=12, pady=(0, 8), sticky="nsew"
         )
         self.investigations_list.grid_columnconfigure(0, weight=1)
-        details_frame = ctk.CTkFrame(self.investigations_tab)
-        details_frame.grid(row=2, column=0, padx=8, pady=(0, 8), sticky="ew")
+        details_frame = ctk.CTkFrame(
+            self.investigations_tab,
+            corner_radius=12,
+            border_width=1,
+            border_color=_UI_COLORS["border"],
+            fg_color=_UI_COLORS["panel"],
+        )
+        details_frame.grid(row=3, column=0, padx=12, pady=(0, 10), sticky="ew")
         self.investigation_details = ctk.CTkLabel(
             details_frame,
             text="No saved investigations yet.",
@@ -872,33 +1119,48 @@ class LogHuntApp(ctk.CTk):
         for child in self.rules_list.winfo_children():
             child.destroy()
         for rule in rules:
-            row = ctk.CTkFrame(self.rules_list)
-            row.pack(fill="x", padx=4, pady=4)
+            row = ctk.CTkFrame(
+                self.rules_list,
+                corner_radius=10,
+                border_width=1,
+                border_color=_UI_COLORS["border"],
+                fg_color=_UI_COLORS["panel"],
+            )
+            row.pack(fill="x", padx=4, pady=5)
             row.grid_columnconfigure(0, weight=1)
             description = rule.description or "No description"
             ctk.CTkLabel(
                 row,
+                text=rule.name,
+                font=ctk.CTkFont(size=15, weight="bold"),
+                anchor="w",
+            ).grid(row=0, column=0, padx=12, pady=(10, 0), sticky="ew")
+            ctk.CTkLabel(
+                row,
                 text=(
-                    f"{rule.name}  |  {rule.log_type}  |  {rule.severity}\n"
+                    f"{rule.log_type.upper()}  ·  {rule.severity.upper()}\n"
                     f"Pattern: {rule.pattern}\n{description}"
                 ),
                 justify="left",
                 anchor="w",
-            ).grid(row=0, column=0, padx=10, pady=8, sticky="ew")
+                text_color=_UI_COLORS["muted"],
+            ).grid(row=1, column=0, padx=12, pady=(2, 10), sticky="ew")
             ctk.CTkButton(
                 row,
                 text="Edit",
                 width=70,
+                corner_radius=8,
                 command=lambda selected=rule: self._edit_rule(selected),
-            ).grid(row=0, column=1, padx=4)
+            ).grid(row=0, column=1, rowspan=2, padx=4)
             ctk.CTkButton(
                 row,
                 text="Delete",
                 width=70,
+                corner_radius=8,
                 fg_color="#b91c1c",
                 hover_color="#991b1b",
                 command=lambda selected=rule: self._delete_rule(selected),
-            ).grid(row=0, column=2, padx=(4, 10))
+            ).grid(row=0, column=2, rowspan=2, padx=(4, 10))
         self.rule_status.configure(text=f"{len(rules)} rule(s)")
 
     def _add_rule(self) -> None:
@@ -1055,8 +1317,13 @@ class LogHuntApp(ctk.CTk):
 
     def _update_quest_feedback_wraplength(self, event) -> None:
         wraplength = max(1, event.width - 48)
-        self.quest_feedback.configure(wraplength=wraplength)
-        self.quest_debrief.configure(wraplength=wraplength)
+        for label in (
+            self.quest_prompt,
+            self.quest_answer_format,
+            self.quest_feedback,
+            self.quest_debrief,
+        ):
+            label.configure(wraplength=wraplength)
 
     def _refresh_quest_view(self) -> None:
         if not hasattr(self, "quest_selector"):
@@ -1145,10 +1412,10 @@ class LogHuntApp(ctk.CTk):
     def _refresh_analytics(self) -> None:
         if not hasattr(self, "chart_frame"):
             return
-        self.event_count_label.configure(text=f"Events: {len(self.events)}")
-        self.match_count_label.configure(text=f"Rule matches: {len(self.matches)}")
+        self.event_count_label.configure(text=f"{len(self.events):,}")
+        self.match_count_label.configure(text=f"{len(self.matches):,}")
         source_ip_count = len({event.source_ip for event in self.events if event.source_ip})
-        self.source_count_label.configure(text=f"Source IPs: {source_ip_count}")
+        self.source_count_label.configure(text=f"{source_ip_count:,}")
         if self._chart_canvas is not None:
             self._chart_canvas.get_tk_widget().destroy()
         figure = create_stats_figure(

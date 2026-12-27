@@ -16,8 +16,27 @@ The application is intended for students and beginners learning Linux system adm
 - Create, edit, search, filter, import, and export regular-expression detection rules.
 - Work through 14 progressively harder investigation quests across five scenarios; compatible evidence-based quests are also available for imported logs, with explanations and source-line references.
 - Review event and match statistics in embedded charts, with dark and light appearance modes.
+- Adjust the application text size from 80% to 160%; the preference is saved locally.
 - Save complete investigation snapshots, reopen saved events and matches in the app, and export findings as CSV, JSON, Markdown, or printable PDF reports.
 - Receive optional Linux desktop notifications when critical rule matches are found.
+
+## How quests work
+
+Choose a generated scenario or import a supported log. A quest is available only when the loaded data contains the evidence needed to answer it. Submit an answer to receive immediate feedback, a short explanation, and citations to the original source-line numbers. The 14 quests span Beginner, Intermediate, and Advanced difficulty and cover SSH failures and successful access, sudo activity, UFW port scans, web probes, and cron errors. Imported logs unlock only quests for which the parser can derive sufficient evidence. Quest completion and attempts are reset when the application starts again.
+
+## Example detection rules
+
+Create these in **Detection Rules**; the patterns are regular expressions searched against the raw log line. Select the corresponding log type and severity when creating each rule.
+
+| Rule example | Log type | Regex pattern | What it detects |
+| --- | --- | --- | --- |
+| Repeated SSH failures | `auth` | `Failed password for .* from \S+ port \d+ ssh2` | Failed SSH password authentication |
+| UFW blocked probes | `ufw` | `\[UFW BLOCK\].*SRC=\S+.*DPT=\d+` | Blocked firewall traffic with a source and destination port |
+| Web attack probes | `nginx` | `(?:UNION(?:%20|\s)+SELECT|/\.\./|%27.*OR)` | Common SQL-injection and path-traversal indicators |
+| Sensitive sudo command | `auth` | `sudo:.*COMMAND=.*/etc/shadow` | A sudo command referencing the shadow password file |
+| Cron job output error | `auth` | `CROND\[.*\].*(?:CMDOUT|No space left on device)` | Cron command output or a disk-space failure |
+
+These are introductory examples, not production-ready detections. Review and tune regular expressions for the format and environment of your own logs.
 
 ## How the project addresses the assignment
 
@@ -28,6 +47,13 @@ The application is intended for students and beginners learning Linux system adm
 - **Additional features:** Analytics charts, report exports, dark/light themes, optional notifications, and automated tests.
 
 The application is an educational trainer; generated logs are synthetic and results should not be treated as production security alerts.
+
+## Known limitations
+
+- Analysis is offline and supports the documented `auth.log`/SSH, nginx access, and UFW formats; it does not ingest Windows Event Logs or normalize arbitrary vendor formats.
+- Cron records normally have no network source address, so the analytics **Source IPs** count can be `0` for a cron-only dataset.
+- Linux desktop notifications depend on the optional `notify-send` utility; notifications are not available in the Windows build.
+- CustomTkinter popups may be clipped on exceptionally narrow displays. The main window enforces a 1000-pixel minimum width and rearranges its header controls when resized below its wide layout.
 
 ## Tech stack
 
