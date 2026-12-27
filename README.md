@@ -20,6 +20,30 @@ The application is intended for students and beginners learning Linux system adm
 - Save complete investigation snapshots, reopen saved events and matches in the app, and export findings as CSV, JSON, Markdown, or printable PDF reports.
 - Receive optional Linux desktop notifications when critical rule matches are found.
 
+## Demo & Screenshots
+
+Watch the short, looping demo below, or select it to open the full-size GIF. Screenshots of the main application tabs follow.
+
+<p align="center">
+  <a href="docs/demo.gif"><img src="docs/demo.gif" alt="Looping LogHunt Lab application demo" width="900"></a><br>
+  <sub>LogHunt Lab in action · Click the preview to view the full-size animation</sub>
+</p>
+
+<table>
+  <tr>
+    <td><strong>Logs</strong><br><a href="docs/screenshots/logs.png"><img src="docs/screenshots/logs.png" alt="Log Explorer tab" width="480"></a></td>
+    <td><strong>Detection Rules</strong><br><a href="docs/screenshots/detection-rules.png"><img src="docs/screenshots/detection-rules.png" alt="Detection Rules tab" width="480"></a></td>
+  </tr>
+  <tr>
+    <td><strong>Quests</strong><br><a href="docs/screenshots/quests.png"><img src="docs/screenshots/quests.png" alt="Investigation Quests tab" width="480"></a></td>
+    <td><strong>Analytics &amp; Report</strong><br><a href="docs/screenshots/analytics-report.png"><img src="docs/screenshots/analytics-report.png" alt="Analytics and Report tab" width="480"></a></td>
+  </tr>
+  <tr>
+    <td><strong>Saved Investigations</strong><br><a href="docs/screenshots/saved-investigations.png"><img src="docs/screenshots/saved-investigations.png" alt="Saved Investigations tab" width="480"></a></td>
+    <td></td>
+  </tr>
+</table>
+
 ## How quests work
 
 Choose a generated scenario or import a supported log. A quest is available only when the loaded data contains the evidence needed to answer it. Submit an answer to receive immediate feedback, a short explanation, and citations to the original source-line numbers. The 14 quests span Beginner, Intermediate, and Advanced difficulty and cover SSH failures and successful access, sudo activity, UFW port scans, web probes, and cron errors. Imported logs unlock only quests for which the parser can derive sufficient evidence. Quest completion and attempts are reset when the application starts again.
@@ -108,6 +132,9 @@ pytest
 ```text
 .
 ├── data/                       # Local SQLite database (created as needed)
+├── docs/                       # Screenshots and short application demo
+│   ├── demo.gif
+│   └── screenshots/
 ├── .github/workflows/          # Windows executable build workflow
 ├── build_windows.ps1           # Local Windows one-file build script
 ├── main.py                     # Application entry point

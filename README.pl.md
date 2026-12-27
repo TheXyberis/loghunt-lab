@@ -20,6 +20,30 @@ Aplikacja jest przeznaczona dla uczniów i początkujących osób uczących się
 - Zapisywanie pełnych dochodzeń, ponowne otwieranie zapisanych zdarzeń i dopasowań w aplikacji oraz eksport wyników do CSV, JSON, Markdown lub drukowalnego PDF.
 - Opcjonalne powiadomienia systemu Linux o wykryciu dopasowań o krytycznym poziomie ważności.
 
+## Prezentacja i zrzuty ekranu
+
+Poniżej znajduje się krótka, zapętlona prezentacja aplikacji. Kliknij ją, aby otworzyć GIF w pełnym rozmiarze. Dalej znajdziesz zrzuty ekranu głównych kart.
+
+<p align="center">
+  <a href="docs/demo.gif"><img src="docs/demo.gif" alt="Zapętlona prezentacja aplikacji LogHunt Lab" width="900"></a><br>
+  <sub>LogHunt Lab w działaniu · Kliknij podgląd, aby zobaczyć animację w pełnym rozmiarze</sub>
+</p>
+
+<table>
+  <tr>
+    <td><strong>Logs</strong><br><a href="docs/screenshots/logs.png"><img src="docs/screenshots/logs.png" alt="Karta Log Explorer" width="480"></a></td>
+    <td><strong>Detection Rules</strong><br><a href="docs/screenshots/detection-rules.png"><img src="docs/screenshots/detection-rules.png" alt="Karta Detection Rules" width="480"></a></td>
+  </tr>
+  <tr>
+    <td><strong>Quests</strong><br><a href="docs/screenshots/quests.png"><img src="docs/screenshots/quests.png" alt="Karta Investigation Quests" width="480"></a></td>
+    <td><strong>Analytics &amp; Report</strong><br><a href="docs/screenshots/analytics-report.png"><img src="docs/screenshots/analytics-report.png" alt="Karta Analytics and Report" width="480"></a></td>
+  </tr>
+  <tr>
+    <td><strong>Saved Investigations</strong><br><a href="docs/screenshots/saved-investigations.png"><img src="docs/screenshots/saved-investigations.png" alt="Karta Saved Investigations" width="480"></a></td>
+    <td></td>
+  </tr>
+</table>
+
 ## Jak działają zadania
 
 Wybierz wygenerowany scenariusz albo zaimportuj obsługiwany log. Zadanie jest dostępne tylko wtedy, gdy wczytane dane zawierają dowody potrzebne do udzielenia odpowiedzi. Po wysłaniu odpowiedzi aplikacja od razu pokazuje informację zwrotną, krótkie wyjaśnienie i odwołania do numerów wierszy w oryginalnym logu. Czternaście zadań ma poziomy Beginner, Intermediate i Advanced; dotyczą nieudanych i udanych logowań SSH, aktywności `sudo`, skanowania portów UFW, podejrzanych żądań WWW oraz błędów `cron`. Zaimportowane logi udostępniają tylko zadania, dla których parser potrafi znaleźć wystarczające dowody. Postęp i liczba prób są zerowane przy ponownym uruchomieniu aplikacji.
@@ -108,6 +132,9 @@ pytest
 ```text
 .
 ├── data/                       # Lokalna baza SQLite (tworzona w razie potrzeby)
+├── docs/                       # Zrzuty ekranu i krótka prezentacja aplikacji
+│   ├── demo.gif
+│   └── screenshots/
 ├── .github/workflows/          # Workflow budujący aplikację Windows
 ├── build_windows.ps1           # Skrypt budujący plik Windows
 ├── main.py                     # Punkt wejścia aplikacji
