@@ -1,0 +1,78 @@
+import re
+
+import pytest
+
+from src.generator import generate_logs
+from src.parsers import parse_auth_log, parse_nginx_log, parse_ufw_log
+from src.quests import check_quest_answer
+
+
+@pytest.mark.parametrize(
+    ("scenario", "parser"),
+    [
+        ("ssh_bruteforce", parse_auth_log),
+        ("port_scan", parse_ufw_log),
+        ("web_attack", parse_nginx_log),
+    ],
+)
+def test_generated_log_evidence_verifies_its_scenario_quests(scenario, parser):
+    lines, ground_truth = generate_logs(scenario, seed=2026)
+    events = parser(lines)
+
+    assert len(events) == len(lines)
+
+    if scenario == "ssh_bruteforce":
+        failed_events = [event for event in events if "Failed password" in event.raw_line]
+        successful_events = [
+            event for event in events if "Accepted password" in event.raw_line
+        ]
+        assert len(failed_events) == ground_truth["failed_count"]
+        assert len(successful_events) == 1
+        assert successful_events[0].source_ip == ground_truth["attacker_ip"]
+        assert ground_truth["first_success_time"] in successful_events[0].raw_line
+        assert check_quest_answer(
+            "ssh-first-success-time", ground_truth["first_success_time"], ground_truth
+        )[0]
+        assert check_quest_answer(
+            "ssh-failed-count", len(failed_events), ground_truth
+        )[0]
+    elif scenario == "port_scan":
+        blocked_ports = {
+            int(match.group(1))
+            for event in events
+            if "[UFW BLOCK]" in event.raw_line
+            for match in [re.search(r"\bDPT=(\d+)\b", event.raw_line)]
+            if match
+        }
+        assert blocked_ports == set(ground_truth["scanned_ports"])
+        assert check_quest_answer(
+            "port-scan-count", len(blocked_ports), ground_truth
+        )[0]
+        assert check_quest_answer(
+            "port-scan-attacker-ip", ground_truth["attacker_ip"], ground_truth
+        )[0]
+    else:
+        attacker_events = [
+            event for event in events if event.source_ip == ground_truth["attacker_ip"]
+        ]
+        assert len(attacker_events) == ground_truth["attack_count"]
+        assert check_quest_answer(
+            "web-probe-ip", ground_truth["attacker_ip"], ground_truth
+        )[0]
+
+
+@pytest.mark.parametrize(
+    ("scenario", "quest_id", "wrong_answer"),
+    [
+        ("ssh_bruteforce", "ssh-failed-count", "0"),
+        ("port_scan", "port-scan-count", "0"),
+        ("web_attack", "web-probe-ip", "192.0.2.1"),
+    ],
+)
+def test_scenario_quests_reject_incorrect_answers(scenario, quest_id, wrong_answer):
+    _lines, ground_truth = generate_logs(scenario, seed=2026)
+
+    is_correct, feedback = check_quest_answer(quest_id, wrong_answer, ground_truth)
+
+    assert is_correct is False
+    assert "Not quite" in feedback
