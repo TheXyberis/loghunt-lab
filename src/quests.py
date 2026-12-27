@@ -1,0 +1,1 @@
+"""Interactive log-hunting quest definitions and evaluation."""

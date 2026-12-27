@@ -1,0 +1,1 @@
+"""Data models shared by LogHunt Lab components."""

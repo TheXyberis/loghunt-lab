@@ -1,0 +1,1 @@
+"""LogHunt Lab application package."""

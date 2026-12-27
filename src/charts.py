@@ -1,0 +1,1 @@
+"""Activity chart creation responsibilities."""
