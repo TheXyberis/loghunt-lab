@@ -87,37 +87,56 @@ Aplikacja służy do nauki. Generowane logi są syntetyczne, a wyników analizy 
 - Matplotlib — wykresy analityczne
 - Pytest — testy automatyczne
 
-## Instalacja i uruchomienie w Fedorze
+## Instalacja i uruchomienie
 
-Jeśli Python i Tkinter nie są jeszcze zainstalowane, doinstaluj je:
+### 1. Windows 10 lub 11
 
-```bash
-sudo dnf install python3 python3-pip python3-tkinter
+Zainstaluj Python 3.12, pobierz lub sklonuj projekt i otwórz PowerShell w katalogu projektu. Aby uruchomić aplikację z kodu źródłowego:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python main.py
 ```
 
-W katalogu projektu utwórz i aktywuj środowisko wirtualne, zainstaluj zależności i uruchom aplikację:
+Aby zamiast tego zbudować i uruchomić samodzielny plik wykonywalny:
+
+```powershell
+.\build_windows.ps1
+.\dist\LogHuntLab.exe
+```
+
+Skrypt tworzy odizolowane środowisko `.venv-build` i plik `dist\LogHuntLab.exe`. Można też pobrać artefakt `LogHuntLab-windows` z workflow **Build Windows executable** w GitHub Actions repozytorium. Plik wykonywalny należy budować w systemie Windows i nie jest on podpisany. Baza danych Windows znajduje się w `%APPDATA%\LogHunt Lab\loghunt.db`.
+
+### 2. Linux (Fedora i inne dystrybucje)
+
+Za pomocą menedżera pakietów swojej dystrybucji zainstaluj Python 3, pip, obsługę środowisk wirtualnych oraz Tkinter. Przykłady:
+
+```bash
+# Fedora
+sudo dnf install python3 python3-pip python3-tkinter
+
+# Ubuntu lub Debian
+sudo apt update
+sudo apt install python3 python3-pip python3-venv python3-tk
+
+# Arch Linux
+sudo pacman -S python python-pip tk
+```
+
+W innych dystrybucjach zainstaluj odpowiedniki pakietów Python, pip, venv i Tk/Tkinter; ich nazwy mogą się różnić. Następnie w katalogu projektu utwórz środowisko wirtualne, zainstaluj zależności aplikacji i ją uruchom:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 python main.py
 ```
 
-Aplikacja w razie potrzeby utworzy lokalną bazę SQLite w `data/loghunt.db`. Nowe dochodzenia są zapisywane wraz ze zdarzeniami i dopasowaniami reguł, dzięki czemu można je ponownie otworzyć na karcie **Saved Investigations**; starsze wpisy pozostają dostępne jako podsumowania. Powiadomienia systemowe są opcjonalne i wymagają programu `notify-send` (w Fedorze dostępnego w pakiecie `libnotify`).
-
-## Budowanie pliku wykonywalnego Windows
-
-W systemie Windows 10 lub 11 zainstaluj Python 3.12, otwórz PowerShell w katalogu projektu i uruchom:
-
-```powershell
-.\build_windows.ps1
-```
-
-Skrypt utworzy odizolowane środowisko `.venv-build` i zbuduje pojedynczy plik `dist\LogHuntLab.exe`. Aplikacja zapisuje bazę SQLite w `%APPDATA%\LogHunt Lab\loghunt.db`; Linux nadal używa `data/loghunt.db`. Plik wykonywalny należy budować w systemie Windows.
-
-Można też uruchomić workflow **Build Windows executable** w karcie GitHub Actions repozytorium. Po zakończeniu pobierz artefakt `LogHuntLab-windows`. Plik wykonywalny nie jest podpisany, a opcjonalne powiadomienia systemowe są obecnie dostępne tylko w Linuksie.
+Aplikacja w razie potrzeby utworzy lokalną bazę SQLite w `data/loghunt.db`. Nowe dochodzenia są zapisywane wraz ze zdarzeniami i dopasowaniami reguł, dzięki czemu można je ponownie otworzyć na karcie **Saved Investigations**; starsze wpisy pozostają dostępne jako podsumowania. Powiadomienia w Linuksie są opcjonalne i wymagają programu `notify-send` (na przykład pakietu `libnotify` w Fedorze); nie są dostępne w kompilacji dla Windows.
 
 ## Uruchamianie testów
 

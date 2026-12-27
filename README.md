@@ -87,37 +87,56 @@ The application is an educational trainer; generated logs are synthetic and resu
 - Matplotlib for analytics charts
 - Pytest for automated tests
 
-## Setup and run on Fedora
+## Setup and run
 
-Install Python and Tkinter if they are not already available:
+### 1. Windows 10 or 11
 
-```bash
-sudo dnf install python3 python3-pip python3-tkinter
+Install Python 3.12, download or clone the project, and open PowerShell in the project directory. To run from source:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python main.py
 ```
 
-From the project directory, create and activate a virtual environment, install dependencies, and start the application:
+To build and run a standalone executable instead, run:
+
+```powershell
+.\build_windows.ps1
+.\dist\LogHuntLab.exe
+```
+
+The build script creates an isolated `.venv-build` environment and produces `dist\LogHuntLab.exe`. You can also download the `LogHuntLab-windows` artifact from the repository's **Build Windows executable** GitHub Actions workflow. Windows builds must be made on Windows; the executable is unsigned. The Windows database is stored in `%APPDATA%\LogHunt Lab\loghunt.db`.
+
+### 2. Linux (Fedora and other distributions)
+
+Install Python 3, pip, virtual-environment support, and Tkinter using your distribution's package manager. Examples:
+
+```bash
+# Fedora
+sudo dnf install python3 python3-pip python3-tkinter
+
+# Ubuntu or Debian
+sudo apt update
+sudo apt install python3 python3-pip python3-venv python3-tk
+
+# Arch Linux
+sudo pacman -S python python-pip tk
+```
+
+For other distributions, install the equivalent Python, pip, venv, and Tk/Tkinter packages; package names may differ. Then, from the project directory, create a virtual environment, install the app dependencies, and run the application:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 python main.py
 ```
 
-The application creates its local SQLite database at `data/loghunt.db` as needed. New investigations save their events and rule matches so they can be reopened from **Saved Investigations**; older records remain available as summaries. To use desktop notifications, install `notify-send` (provided by Fedora's `libnotify` package); notifications are optional.
-
-## Build a Windows executable
-
-On Windows 10 or 11, install Python 3.12 and run PowerShell from the project directory:
-
-```powershell
-.\build_windows.ps1
-```
-
-The script creates an isolated `.venv-build` environment and builds the single-file `dist\LogHuntLab.exe`. The application stores its SQLite database in `%APPDATA%\LogHunt Lab\loghunt.db`; Linux continues to use `data/loghunt.db`. Windows builds must be made on Windows.
-
-Alternatively, run the **Build Windows executable** workflow from the repository's GitHub Actions tab. Download the `LogHuntLab-windows` artifact after the workflow completes. The executable is unsigned, and optional desktop notifications are currently Linux-only.
+The application creates its local SQLite database at `data/loghunt.db` as needed. New investigations save their events and rule matches so they can be reopened from **Saved Investigations**; older records remain available as summaries. Linux desktop notifications are optional and require `notify-send` (for example, the `libnotify` package on Fedora); notifications are not available in the Windows build.
 
 ## Run tests
 
