@@ -8,13 +8,13 @@ The application is intended for students and beginners learning Linux system adm
 
 ## Features
 
-- Generate repeatable synthetic scenarios for SSH brute force, UFW port scanning, and nginx web attacks.
+- Generate repeatable synthetic scenarios for SSH brute force, UFW port scanning, nginx web attacks, suspicious sudo activity, and cron job errors.
 - Import and parse supported `auth.log`/SSH, nginx access, and UFW log files.
 - Search loaded logs and highlight events matched by detection rules.
 - Create, edit, search, filter, import, and export regular-expression detection rules.
-- Work through built-in investigation quests with answer feedback and saved progress.
+- Work through 14 progressively harder investigation quests across five scenarios, with post-answer explanations, source-line evidence, and saved progress.
 - Review event and match statistics in embedded charts, with dark and light appearance modes.
-- Save investigations and export findings as CSV, JSON, or Markdown reports.
+- Save complete investigation snapshots, reopen saved events and matches in the app, and export findings as CSV, JSON, or Markdown reports.
 - Receive optional Linux desktop notifications when critical rule matches are found.
 
 ## Tech stack
@@ -43,7 +43,7 @@ pip install -r requirements.txt
 python main.py
 ```
 
-The application creates its local SQLite database at `data/loghunt.db` as needed. To use desktop notifications, install `notify-send` (provided by Fedora's `libnotify` package); notifications are optional.
+The application creates its local SQLite database at `data/loghunt.db` as needed. New investigations save their events and rule matches so they can be reopened from **Saved Investigations**; older records remain available as summaries. To use desktop notifications, install `notify-send` (provided by Fedora's `libnotify` package); notifications are optional.
 
 ## Run tests
 

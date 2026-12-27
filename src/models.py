@@ -2,7 +2,7 @@
 
 import re
 from dataclasses import dataclass
-from typing import Optional
+from typing import Any, Dict, Optional
 
 
 class ValidationError(ValueError):
@@ -55,7 +55,7 @@ class DetectionRule:
 
 @dataclass
 class Investigation:
-    """A saved summary of a log investigation."""
+    """A saved summary and optional report snapshot of a log investigation."""
 
     title: str
     source_name: str
@@ -63,6 +63,7 @@ class Investigation:
     summary_note: Optional[str] = None
     id: Optional[int] = None
     created_at: Optional[str] = None
+    report_data: Optional[Dict[str, Any]] = None
 
 
 @dataclass

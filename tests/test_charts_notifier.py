@@ -69,6 +69,22 @@ def test_stats_figure_distinguishes_loaded_logs_without_rule_matches():
     ]
 
 
+def test_stats_figure_scales_chart_text():
+    stats = {
+        "counts_by_log_type": {"auth": 2},
+        "top_source_ips": {"198.51.100.4": 2},
+        "severity_distribution": {"high": 1},
+    }
+
+    normal_figure = create_stats_figure(stats)
+    large_figure = create_stats_figure(stats, font_scale=1.5)
+
+    assert normal_figure.axes[0].title.get_fontsize() == 12
+    assert large_figure.axes[0].title.get_fontsize() == 18
+    assert normal_figure.axes[0].xaxis.label.get_fontsize() == 10
+    assert large_figure.axes[0].xaxis.label.get_fontsize() == 15
+
+
 def test_notify_critical_matches_invokes_notify_send_once(monkeypatch):
     calls = []
     monkeypatch.setattr(notifier.subprocess, "run", lambda *args, **kwargs: calls.append((args, kwargs)))

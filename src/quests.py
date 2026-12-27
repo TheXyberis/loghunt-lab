@@ -15,6 +15,7 @@ class Quest:
     ground_truth_key: str
     hint: str
     answer_type: str = "text"
+    difficulty: int = 1
 
 
 BUILT_IN_QUESTS = (
@@ -26,6 +27,7 @@ BUILT_IN_QUESTS = (
         ground_truth_key="attacker_ip",
         hint="Compare the source IPs on the repeated 'Failed password' entries.",
         answer_type="ip",
+        difficulty=1,
     ),
     Quest(
         id="ssh-failed-count",
@@ -35,6 +37,7 @@ BUILT_IN_QUESTS = (
         ground_truth_key="failed_count",
         hint="Count only the 'Failed password' entries; do not include the later success.",
         answer_type="integer",
+        difficulty=1,
     ),
     Quest(
         id="ssh-first-success-time",
@@ -43,7 +46,8 @@ BUILT_IN_QUESTS = (
         question="At what timestamp did the suspicious successful SSH login occur?",
         ground_truth_key="first_success_time",
         hint="Look for the attacker's first 'Accepted password' entry after the failures.",
-        answer_type="text",
+        answer_type="timestamp",
+        difficulty=3,
     ),
     Quest(
         id="port-scan-count",
@@ -53,6 +57,7 @@ BUILT_IN_QUESTS = (
         ground_truth_key="scanned_ports",
         hint="Count the distinct DPT values on the blocked UFW entries, not the normal allowed traffic.",
         answer_type="unique_count",
+        difficulty=2,
     ),
     Quest(
         id="port-scan-attacker-ip",
@@ -62,6 +67,7 @@ BUILT_IN_QUESTS = (
         ground_truth_key="attacker_ip",
         hint="Find the source IP repeated across the UFW BLOCK entries.",
         answer_type="ip",
+        difficulty=1,
     ),
     Quest(
         id="web-probe-ip",
@@ -71,10 +77,150 @@ BUILT_IN_QUESTS = (
         ground_truth_key="attacker_ip",
         hint="Compare the client IPs on the SQL injection and path-traversal requests.",
         answer_type="ip",
+        difficulty=2,
+    ),
+    Quest(
+        id="ssh-sudo-command",
+        scenario="ssh_bruteforce",
+        title="Find the privileged SSH follow-up",
+        question="Which privileged command appears after the suspicious SSH login?",
+        ground_truth_key="sudo_command",
+        hint="Check the COMMAND field on the sudo record following the suspicious login.",
+        answer_type="text",
+        difficulty=2,
+    ),
+    Quest(
+        id="port-scan-duration",
+        scenario="port_scan",
+        title="Measure the port scan window",
+        question="How many seconds elapsed between the first and last blocked scan records?",
+        ground_truth_key="scan_duration_seconds",
+        hint="Compare the timestamps on the first and last UFW BLOCK records.",
+        answer_type="integer",
+        difficulty=3,
+    ),
+    Quest(
+        id="web-sqli-status",
+        scenario="web_attack",
+        title="Check the SQL probe response",
+        question="What HTTP status code did the SQL-injection probe receive?",
+        ground_truth_key="sql_injection_status",
+        hint="Find the request containing UNION and read its HTTP status code.",
+        answer_type="integer",
+        difficulty=2,
+    ),
+    Quest(
+        id="suspicious-sudo-user",
+        scenario="sudo_activity",
+        title="Identify the sudo account",
+        question="Which account ran the command that accessed the shadow-file path?",
+        ground_truth_key="suspicious_user",
+        hint="Compare the account name and COMMAND field on the sudo records.",
+        answer_type="text",
+        difficulty=1,
+    ),
+    Quest(
+        id="suspicious-sudo-command",
+        scenario="sudo_activity",
+        title="Read the suspicious sudo command",
+        question="What exact command appears in the suspicious sudo record?",
+        ground_truth_key="suspicious_command",
+        hint="Copy the full value after COMMAND= on the record that accessed the shadow-file path.",
+        answer_type="text",
+        difficulty=2,
+    ),
+    Quest(
+        id="cron-failed-user",
+        scenario="cron_errors",
+        title="Find the failing cron account",
+        question="Which account's scheduled backup job produced the error output?",
+        ground_truth_key="failed_user",
+        hint="Look for the account repeated on the backup CMD and CMDOUT records.",
+        answer_type="text",
+        difficulty=1,
+    ),
+    Quest(
+        id="cron-failed-command",
+        scenario="cron_errors",
+        title="Find the failing cron command",
+        question="What exact command did the failing scheduled backup run?",
+        ground_truth_key="failed_command",
+        hint="Read the command inside the backup account's CROND CMD record.",
+        answer_type="text",
+        difficulty=2,
+    ),
+    Quest(
+        id="cron-failed-reason",
+        scenario="cron_errors",
+        title="Explain the cron failure",
+        question="What error message explains why the backup could not finish?",
+        ground_truth_key="error_reason",
+        hint="Inspect the backup job's CMDOUT lines for the storage-related error.",
+        answer_type="text",
+        difficulty=3,
     ),
 )
 
 _QUESTS_BY_ID = {quest.id: quest for quest in BUILT_IN_QUESTS}
+_DIFFICULTY_NAMES = {1: "Beginner", 2: "Intermediate", 3: "Advanced"}
+_EXPLANATIONS = {
+    "ssh-attacker-ip": (
+        "Repeated failed-password records share this source IP. Compare it with "
+        "other client addresses before attributing the activity."
+    ),
+    "ssh-failed-count": (
+        "Count each failed-password record from the attacker once, and exclude "
+        "the later successful login."
+    ),
+    "ssh-first-success-time": (
+        "Choose the earliest accepted-password record from the attacker after "
+        "the failures; the normal user's public-key login is not the breach."
+    ),
+    "port-scan-count": (
+        "Read DPT (destination port) from the scanner's blocked UFW records and "
+        "count each distinct port once; ignore allowed traffic."
+    ),
+    "port-scan-attacker-ip": (
+        "The scanner's address repeats as SRC in UFW BLOCK records; distinguish "
+        "it from the destination server and allowed client."
+    ),
+    "web-probe-ip": (
+        "The suspicious client sent the SQL-injection and path-traversal probes; "
+        "compare those requests with normal successful page requests."
+    ),
+    "ssh-sudo-command": (
+        "The sudo record after the accepted SSH login contains the privileged "
+        "command in its COMMAND field."
+    ),
+    "port-scan-duration": (
+        "Subtract the timestamp of the first blocked probe from the last; do not "
+        "include the normal allowed traffic."
+    ),
+    "web-sqli-status": (
+        "The SQL-injection request is the access-log line containing UNION; its "
+        "three-digit response code follows the request."
+    ),
+    "suspicious-sudo-user": (
+        "The sudo account is the name immediately before the colon on the same "
+        "record as the shadow-file command."
+    ),
+    "suspicious-sudo-command": (
+        "The unusual command is recorded after COMMAND= on the sudo entry; "
+        "routine service-status activity is a useful comparison."
+    ),
+    "cron-failed-user": (
+        "The same account appears on the failed backup CMD and its CMDOUT error "
+        "records; ignore the unrelated learner report."
+    ),
+    "cron-failed-command": (
+        "Read the full command inside the backup account's CROND CMD record and "
+        "match it to the later error output."
+    ),
+    "cron-failed-reason": (
+        "The backup CMDOUT message identifies the storage problem; the separate "
+        "weekly-report output is unrelated."
+    ),
+}
 
 
 def get_quests(scenario: Optional[str] = None) -> List[Quest]:
@@ -89,6 +235,12 @@ def get_quest(quest_id: str) -> Optional[Quest]:
     return _QUESTS_BY_ID.get(quest_id)
 
 
+def quest_difficulty_label(quest: Quest) -> str:
+    """Return the learner-facing level for a built-in quest."""
+    level_name = _DIFFICULTY_NAMES.get(quest.difficulty, "Custom")
+    return f"Level {quest.difficulty}/3 — {level_name}"
+
+
 def _expected_answer(quest: Quest, ground_truth: Dict[str, Any]) -> Any:
     value = ground_truth.get(quest.ground_truth_key)
     if quest.answer_type == "unique_count":
@@ -97,6 +249,17 @@ def _expected_answer(quest: Quest, ground_truth: Dict[str, Any]) -> Any:
         except (TypeError, ValueError):
             return None
     return value
+
+
+def expected_answer_format(quest: Quest) -> str:
+    """Return a short format example for the selected quest's answer."""
+    if quest.answer_type == "timestamp":
+        return "Syslog timestamp, e.g. Jan 15 09:00:12; time only (09:00:12) is also accepted."
+    if quest.answer_type == "ip":
+        return "IPv4 address, e.g. 203.0.113.42."
+    if quest.answer_type in {"integer", "unique_count"}:
+        return "Whole number, e.g. 8."
+    return "Text matching the value shown in the logs."
 
 
 def _answers_match(answer_type: str, user_answer: Any, expected: Any) -> bool:
@@ -116,6 +279,13 @@ def _answers_match(answer_type: str, user_answer: Any, expected: Any) -> bool:
     answer_text = user_answer.strip()
     if answer_type == "ip":
         return answer_text.casefold() == expected_text.casefold()
+    if answer_type == "timestamp":
+        normalized_answer = " ".join(answer_text.split()).casefold()
+        normalized_expected = " ".join(expected_text.split()).casefold()
+        expected_parts = normalized_expected.split()
+        return normalized_answer == normalized_expected or (
+            bool(expected_parts) and normalized_answer == expected_parts[-1]
+        )
     return " ".join(answer_text.split()).casefold() == " ".join(
         expected_text.split()
     ).casefold()
@@ -134,10 +304,124 @@ def check_quest_answer(
         return False, "This quest is not recognized. Choose a built-in quest and try again."
     if not isinstance(ground_truth, dict):
         return False, f"{resolved_quest.hint} The expected scenario data is unavailable."
+    scenario = ground_truth.get("scenario")
+    if scenario is not None and scenario != resolved_quest.scenario:
+        return (
+            False,
+            f"This quest requires the {resolved_quest.scenario} scenario. "
+            "Generate it to load the matching evidence.",
+        )
 
     expected = _expected_answer(resolved_quest, ground_truth)
     if expected is None:
         return False, f"{resolved_quest.hint} The needed answer is missing from the scenario data."
     if _answers_match(resolved_quest.answer_type, user_answer, expected):
         return True, "Correct! You found the answer from the log evidence."
-    return False, f"Not quite. {resolved_quest.hint}"
+    return (
+        False,
+        f"Not quite. {resolved_quest.hint} Expected format: "
+        f"{expected_answer_format(resolved_quest)}",
+    )
+
+
+def _is_evidence_line(quest: Quest, line: str, ground_truth: Dict[str, Any]) -> bool:
+    lowered = line.casefold()
+    if quest.id == "ssh-sudo-command":
+        command = ground_truth.get("sudo_command")
+        return isinstance(command, str) and command in line and "sudo:" in lowered
+    if quest.id in {"suspicious-sudo-user", "suspicious-sudo-command"}:
+        user = ground_truth.get("suspicious_user")
+        command = ground_truth.get("suspicious_command")
+        return (
+            isinstance(user, str)
+            and isinstance(command, str)
+            and f"sudo: {user} :".casefold() in lowered
+            and command in line
+        )
+    if quest.id == "cron-failed-user":
+        user = ground_truth.get("failed_user")
+        return (
+            isinstance(user, str)
+            and f"({user}) cmdout".casefold() in lowered
+        )
+    if quest.id == "cron-failed-command":
+        command = ground_truth.get("failed_command")
+        return isinstance(command, str) and command in line and " cmd (" in lowered
+    if quest.id == "cron-failed-reason":
+        reason = ground_truth.get("error_reason")
+        return isinstance(reason, str) and reason.casefold() in lowered
+    if quest.id == "web-sqli-status":
+        attack_paths = ground_truth.get("attack_paths", [])
+        return (
+            isinstance(attack_paths, list)
+            and bool(attack_paths)
+            and isinstance(attack_paths[0], str)
+            and attack_paths[0] in line
+        )
+
+    attacker_ip = ground_truth.get("attacker_ip")
+    if not isinstance(attacker_ip, str) or attacker_ip not in line:
+        return False
+
+    if quest.id in {"ssh-attacker-ip", "ssh-failed-count"}:
+        return "failed password" in lowered
+    if quest.id == "ssh-first-success-time":
+        return "accepted password" in lowered
+    if quest.id in {"port-scan-count", "port-scan-attacker-ip", "port-scan-duration"}:
+        return "[ufw block]" in lowered
+    if quest.id == "web-probe-ip":
+        attack_paths = ground_truth.get("attack_paths", [])
+        return isinstance(attack_paths, list) and any(
+            isinstance(path, str) and path in line for path in attack_paths
+        )
+    return False
+
+
+def build_quest_debrief(
+    quest: Union[Quest, str],
+    ground_truth: Dict[str, Any],
+    raw_lines: List[str],
+) -> str:
+    """Explain a quest answer and cite matching 1-based source log lines."""
+    resolved_quest = get_quest(quest) if isinstance(quest, str) else quest
+    if not isinstance(resolved_quest, Quest) or not isinstance(ground_truth, dict):
+        return "Review unavailable. Generate the matching scenario to load its answer and evidence."
+    if ground_truth.get("scenario") != resolved_quest.scenario:
+        return "Review unavailable. Generate the matching scenario to load its answer and evidence."
+
+    expected = _expected_answer(resolved_quest, ground_truth)
+    if expected is None:
+        return "Review unavailable. Generate the matching scenario to load its answer and evidence."
+
+    evidence = [
+        (line_number, line.strip())
+        for line_number, line in enumerate(raw_lines, start=1)
+        if isinstance(line, str) and _is_evidence_line(resolved_quest, line, ground_truth)
+    ]
+    explanation = _EXPLANATIONS.get(
+        resolved_quest.id, "Review the matching log evidence."
+    )
+    if not evidence:
+        return (
+            f"Correct answer: {expected}\n"
+            f"Reasoning: {explanation}\n"
+            "No matching evidence lines were found in the loaded log. Generate the matching scenario to review the evidence."
+        )
+
+    line_numbers = ", ".join(str(line_number) for line_number, _line in evidence)
+    review_lines = [
+        f"Correct answer: {expected}",
+        f"Reasoning: {explanation}",
+        f"Evidence in source log (line numbers start at 1): {line_numbers}",
+        "Examples:",
+    ]
+    for line_number, line in evidence[:3]:
+        excerpt = " ".join(line.split())
+        if len(excerpt) > 180:
+            excerpt = excerpt[:177].rstrip() + "..."
+        review_lines.append(f"Line {line_number}: {excerpt}")
+    if len(evidence) > 3:
+        review_lines.append(
+            f"{len(evidence) - 3} more matching line(s); see the Logs tab."
+        )
+    return "\n".join(review_lines)

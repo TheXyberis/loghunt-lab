@@ -5,7 +5,13 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Tuple
 
 
-_SCENARIOS = {"ssh_bruteforce", "port_scan", "web_attack"}
+_SCENARIOS = {
+    "ssh_bruteforce",
+    "port_scan",
+    "web_attack",
+    "sudo_activity",
+    "cron_errors",
+}
 _BASE_TIME = datetime(2025, 1, 15, 9, 0, 0)
 _COMMON_PORTS = (21, 22, 23, 25, 53, 80, 110, 139, 143, 443, 445, 3306, 8080)
 
@@ -88,11 +94,13 @@ def _port_scan(rng: random.Random) -> Tuple[List[str], Dict[str, Any]]:
     target_ip = "192.0.2.10"
     scanned_ports = rng.sample(_COMMON_PORTS, k=rng.randint(8, 11))
     events = []
+    block_timestamps = []
     elapsed_seconds = 0
 
     for port in scanned_ports:
         elapsed_seconds += rng.randint(2, 9)
         timestamp = base_time + timedelta(seconds=elapsed_seconds)
+        block_timestamps.append(timestamp)
         source_port = rng.randint(30000, 65000)
         line = (
             f"{_syslog_timestamp(timestamp)} {host} kernel: [UFW BLOCK] "
@@ -118,6 +126,9 @@ def _port_scan(rng: random.Random) -> Tuple[List[str], Dict[str, Any]]:
         "attacker_ip": attacker_ip,
         "scanned_ports": scanned_ports,
         "blocked_count": len(scanned_ports),
+        "scan_duration_seconds": int(
+            (block_timestamps[-1] - block_timestamps[0]).total_seconds()
+        ),
     }
 
 
@@ -160,6 +171,99 @@ def _web_attack(rng: random.Random) -> Tuple[List[str], Dict[str, Any]]:
         "attack_count": len(attack_requests),
         "attack_paths": [path for path, _, _ in attack_requests],
         "attack_statuses": [status for _, status, _ in attack_requests],
+        "sql_injection_status": attack_requests[0][1],
+    }
+
+
+def _sudo_activity(rng: random.Random) -> Tuple[List[str], Dict[str, Any]]:
+    base_time = _new_base_time(rng)
+    host = "lab-server"
+    normal_user = "learner"
+    suspicious_user = "operator"
+    suspicious_command = "/usr/bin/cat /etc/shadow"
+    events = [
+        (
+            base_time,
+            f"{_syslog_timestamp(base_time)} {host} sshd[{rng.randint(1000, 9999)}]: "
+            "Accepted publickey for learner from 192.0.2.25 "
+            f"port {rng.randint(30000, 65000)} ssh2",
+        ),
+        (
+            base_time + timedelta(minutes=2),
+            f"{_syslog_timestamp(base_time + timedelta(minutes=2))} {host} sudo: "
+            f"{normal_user} : TTY=pts/0 ; PWD=/home/{normal_user} ; USER=root ; "
+            "COMMAND=/usr/bin/systemctl status nginx",
+        ),
+        (
+            base_time + timedelta(minutes=4),
+            f"{_syslog_timestamp(base_time + timedelta(minutes=4))} {host} sudo: "
+            f"{suspicious_user} : TTY=pts/2 ; PWD=/home/{suspicious_user} ; "
+            f"USER=root ; COMMAND={suspicious_command}",
+        ),
+        (
+            base_time + timedelta(minutes=5),
+            f"{_syslog_timestamp(base_time + timedelta(minutes=5))} {host} sudo: "
+            f"{suspicious_user} : TTY=pts/2 ; PWD=/home/{suspicious_user} ; "
+            "USER=root ; COMMAND=/usr/bin/journalctl -u sshd --since today",
+        ),
+    ]
+    events.sort(key=lambda event: event[0])
+    return [line for _, line in events], {
+        "scenario": "sudo_activity",
+        "suspicious_user": suspicious_user,
+        "suspicious_command": suspicious_command,
+    }
+
+
+def _cron_errors(rng: random.Random) -> Tuple[List[str], Dict[str, Any]]:
+    base_time = _new_base_time(rng)
+    host = "lab-worker"
+    failed_user = "backup"
+    failed_command = "/usr/local/bin/backup --incremental"
+    error_reason = "No space left on device"
+    events = [
+        (
+            base_time,
+            f"{_syslog_timestamp(base_time)} {host} CROND[{rng.randint(1000, 9999)}]: "
+            "(root) CMD (/usr/libexec/cron.hourly)",
+        ),
+        (
+            base_time + timedelta(minutes=1),
+            f"{_syslog_timestamp(base_time + timedelta(minutes=1))} {host} "
+            f"CROND[{rng.randint(1000, 9999)}]: ({failed_user}) CMD ({failed_command})",
+        ),
+        (
+            base_time + timedelta(minutes=1, seconds=4),
+            f"{_syslog_timestamp(base_time + timedelta(minutes=1, seconds=4))} {host} "
+            f"CROND[{rng.randint(1000, 9999)}]: ({failed_user}) CMDOUT "
+            f"(tar: /var/backups: {error_reason})",
+        ),
+        (
+            base_time + timedelta(minutes=1, seconds=5),
+            f"{_syslog_timestamp(base_time + timedelta(minutes=1, seconds=5))} {host} "
+            f"CROND[{rng.randint(1000, 9999)}]: ({failed_user}) CMDOUT "
+            "(backup: archive job exited with status 1)",
+        ),
+        (
+            base_time + timedelta(minutes=2),
+            f"{_syslog_timestamp(base_time + timedelta(minutes=2))} {host} "
+            f"CROND[{rng.randint(1000, 9999)}]: (learner) CMD "
+            "(/usr/local/bin/weekly-report)",
+        ),
+        (
+            base_time + timedelta(minutes=2, seconds=2),
+            f"{_syslog_timestamp(base_time + timedelta(minutes=2, seconds=2))} {host} "
+            f"CROND[{rng.randint(1000, 9999)}]: (learner) CMDOUT "
+            "(No MTA installed, discarding output)",
+        ),
+    ]
+    events.sort(key=lambda event: event[0])
+    return [line for _, line in events], {
+        "scenario": "cron_errors",
+        "failed_user": failed_user,
+        "failed_command": failed_command,
+        "error_reason": error_reason,
+        "error_count": 2,
     }
 
 
@@ -178,5 +282,7 @@ def generate_logs(scenario: str, seed: Any = None) -> Tuple[List[str], Dict[str,
         "ssh_bruteforce": _ssh_bruteforce,
         "port_scan": _port_scan,
         "web_attack": _web_attack,
+        "sudo_activity": _sudo_activity,
+        "cron_errors": _cron_errors,
     }
     return generators[scenario](rng)

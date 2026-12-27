@@ -55,6 +55,46 @@ def test_init_db_creates_schema(tmp_path, monkeypatch):
         connection.close()
 
 
+def test_init_db_migrates_existing_investigations_table(tmp_path, monkeypatch):
+    database_path = tmp_path / "loghunt.db"
+    connection = sqlite3.connect(database_path)
+    connection.execute(
+        """
+        CREATE TABLE investigations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            source_name TEXT NOT NULL,
+            findings_count INTEGER NOT NULL DEFAULT 0,
+            summary_note TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """
+    )
+    connection.execute(
+        "INSERT INTO investigations (title, source_name) VALUES (?, ?)",
+        ("Old report", "auth.log"),
+    )
+    connection.commit()
+    connection.close()
+    monkeypatch.setattr(db, "DATABASE_PATH", database_path)
+
+    assert db.init_db() is True
+
+    connection = db.get_connection()
+    assert connection is not None
+    try:
+        columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(investigations)")
+        }
+        saved_row = connection.execute(
+            "SELECT title, source_name, report_json FROM investigations"
+        ).fetchone()
+        assert "report_json" in columns
+        assert saved_row == ("Old report", "auth.log", None)
+    finally:
+        connection.close()
+
+
 def test_settings_support_defaults_and_updating_values(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DATABASE_PATH", tmp_path / "loghunt.db")
     assert db.init_db() is True

@@ -1,7 +1,10 @@
 """Persistence operations for application data."""
 
+import json
 import sqlite3
-from typing import List, Optional, Union
+from dataclasses import asdict, is_dataclass
+from datetime import date, datetime
+from typing import Any, Dict, List, Optional, Union
 
 from src import db
 from src.models import DetectionRule, Investigation, QuestProgress
@@ -34,6 +37,12 @@ def _rule_from_row(row: tuple) -> DetectionRule:
 
 
 def _investigation_from_row(row: tuple) -> Investigation:
+    try:
+        report_data = json.loads(row[6]) if row[6] else None
+    except (TypeError, ValueError):
+        report_data = None
+    if not isinstance(report_data, dict):
+        report_data = None
     return Investigation(
         id=row[0],
         title=row[1],
@@ -41,7 +50,16 @@ def _investigation_from_row(row: tuple) -> Investigation:
         findings_count=row[3],
         summary_note=row[4],
         created_at=row[5],
+        report_data=report_data,
     )
+
+
+def _json_default(value: Any) -> Any:
+    if is_dataclass(value):
+        return asdict(value)
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    raise TypeError(f"Unsupported report value: {type(value).__name__}")
 
 
 def _progress_from_row(row: tuple) -> QuestProgress:
@@ -246,6 +264,7 @@ def save_investigation(
     source_name: Optional[str] = None,
     findings_count: int = 0,
     summary_note: Optional[str] = None,
+    report_data: Optional[Dict[str, Any]] = None,
 ) -> Optional[int]:
     """Save an investigation and return its database ID."""
     if isinstance(investigation, Investigation):
@@ -256,7 +275,17 @@ def save_investigation(
             source_name=source_name,
             findings_count=findings_count,
             summary_note=summary_note,
+            report_data=report_data,
         )
+
+    try:
+        report_json = (
+            json.dumps(record.report_data, default=_json_default, ensure_ascii=False)
+            if record.report_data is not None
+            else None
+        )
+    except (TypeError, ValueError):
+        return None
 
     connection = _get_connection()
     if connection is None:
@@ -265,14 +294,16 @@ def save_investigation(
     try:
         cursor = connection.execute(
             """
-            INSERT INTO investigations (title, source_name, findings_count, summary_note)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO investigations
+                (title, source_name, findings_count, summary_note, report_json)
+            VALUES (?, ?, ?, ?, ?)
             """,
             (
                 record.title,
                 record.source_name,
                 record.findings_count,
                 record.summary_note,
+                report_json,
             ),
         )
         connection.commit()
@@ -296,7 +327,8 @@ def get_investigations() -> List[Investigation]:
     try:
         rows = connection.execute(
             """
-            SELECT id, title, source_name, findings_count, summary_note, created_at
+            SELECT id, title, source_name, findings_count, summary_note, created_at,
+                   report_json
             FROM investigations ORDER BY id DESC
             """
         ).fetchall()
@@ -307,10 +339,32 @@ def get_investigations() -> List[Investigation]:
         _close_connection(connection)
 
 
+def delete_investigation(investigation_id: int) -> bool:
+    """Delete a saved investigation and report whether a row was removed."""
+    connection = _get_connection()
+    if connection is None:
+        return False
+
+    try:
+        cursor = connection.execute(
+            "DELETE FROM investigations WHERE id = ?", (investigation_id,)
+        )
+        connection.commit()
+        return cursor.rowcount > 0
+    except sqlite3.Error:
+        try:
+            connection.rollback()
+        except sqlite3.Error:
+            pass
+        return False
+    finally:
+        _close_connection(connection)
+
+
 def record_quest_attempt(
     quest_id: str, completed: bool, answer: Optional[str] = None
 ) -> bool:
-    """Record an attempt, retaining completion and the first successful answer."""
+    """Record an attempt, resetting the count when the answer is correct."""
     connection = _get_connection()
     if connection is None:
         return False
@@ -320,11 +374,15 @@ def record_quest_attempt(
             """
             INSERT INTO quest_progress
                 (quest_id, completed, attempts, best_answer, completed_at)
-            VALUES (?, ?, 1, CASE WHEN ? THEN ? ELSE NULL END,
+            VALUES (?, ?, CASE WHEN ? THEN 0 ELSE 1 END,
+                    CASE WHEN ? THEN ? ELSE NULL END,
                     CASE WHEN ? THEN CURRENT_TIMESTAMP ELSE NULL END)
             ON CONFLICT(quest_id) DO UPDATE SET
                 completed = MAX(quest_progress.completed, excluded.completed),
-                attempts = quest_progress.attempts + 1,
+                attempts = CASE
+                    WHEN excluded.completed = 1 THEN 0
+                    ELSE quest_progress.attempts + 1
+                END,
                 best_answer = CASE
                     WHEN excluded.completed = 1
                         THEN COALESCE(quest_progress.best_answer, excluded.best_answer)
@@ -335,8 +393,61 @@ def record_quest_attempt(
                         THEN COALESCE(quest_progress.completed_at, CURRENT_TIMESTAMP)
                     ELSE quest_progress.completed_at
                 END
+            WHERE quest_progress.completed = 0
             """,
-            (quest_id, bool(completed), bool(completed), answer, bool(completed)),
+            (
+                quest_id,
+                bool(completed),
+                bool(completed),
+                bool(completed),
+                answer,
+                bool(completed),
+            ),
+        )
+        connection.commit()
+        return True
+    except sqlite3.Error:
+        try:
+            connection.rollback()
+        except sqlite3.Error:
+            pass
+        return False
+    finally:
+        _close_connection(connection)
+
+
+def reset_quest_attempts() -> bool:
+    """Reset saved attempt counters without clearing quest completion data."""
+    connection = _get_connection()
+    if connection is None:
+        return False
+
+    try:
+        connection.execute("UPDATE quest_progress SET attempts = 0")
+        connection.commit()
+        return True
+    except sqlite3.Error:
+        try:
+            connection.rollback()
+        except sqlite3.Error:
+            pass
+        return False
+    finally:
+        _close_connection(connection)
+
+
+def reset_quest_progress() -> bool:
+    """Clear saved quest completions and attempts for a fresh application session."""
+    connection = _get_connection()
+    if connection is None:
+        return False
+
+    try:
+        connection.execute(
+            """
+            UPDATE quest_progress
+            SET completed = 0, attempts = 0, best_answer = NULL, completed_at = NULL
+            """
         )
         connection.commit()
         return True

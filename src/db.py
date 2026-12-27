@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS investigations (
     source_name TEXT NOT NULL,
     findings_count INTEGER NOT NULL DEFAULT 0,
     summary_note TEXT,
+    report_json TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -60,6 +61,14 @@ def init_db() -> bool:
 
     try:
         connection.executescript(_SCHEMA)
+        investigation_columns = {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(investigations)")
+        }
+        if "report_json" not in investigation_columns:
+            connection.execute(
+                "ALTER TABLE investigations ADD COLUMN report_json TEXT"
+            )
         connection.commit()
         return True
     except sqlite3.Error:

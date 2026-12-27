@@ -4,7 +4,7 @@ import pytest
 
 from src.generator import generate_logs
 from src.parsers import parse_auth_log, parse_nginx_log, parse_ufw_log
-from src.quests import check_quest_answer
+from src.quests import build_quest_debrief, check_quest_answer, get_quest
 
 
 @pytest.mark.parametrize(
@@ -76,3 +76,29 @@ def test_scenario_quests_reject_incorrect_answers(scenario, quest_id, wrong_answ
 
     assert is_correct is False
     assert "Not quite" in feedback
+
+
+@pytest.mark.parametrize(
+    ("scenario", "quest_ids"),
+    [
+        (
+            "sudo_activity",
+            ("suspicious-sudo-user", "suspicious-sudo-command"),
+        ),
+        (
+            "cron_errors",
+            ("cron-failed-user", "cron-failed-command", "cron-failed-reason"),
+        ),
+    ],
+)
+def test_new_syslog_scenarios_parse_and_verify_quest_evidence(scenario, quest_ids):
+    lines, ground_truth = generate_logs(scenario, seed=207)
+    events = parse_auth_log(lines)
+
+    assert len(events) == len(lines)
+    for quest_id in quest_ids:
+        quest = get_quest(quest_id)
+        answer = ground_truth[quest.ground_truth_key]
+        assert check_quest_answer(quest, answer, ground_truth)[0]
+        review = build_quest_debrief(quest, ground_truth, lines)
+        assert "Evidence in source log" in review

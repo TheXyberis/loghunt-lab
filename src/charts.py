@@ -8,6 +8,20 @@ from matplotlib.figure import Figure
 
 
 _SEVERITIES = ("low", "medium", "high", "critical")
+SEVERITY_COLORS = {
+    "dark": {
+        "low": "#93c5fd",
+        "medium": "#facc15",
+        "high": "#fb923c",
+        "critical": "#f87171",
+    },
+    "light": {
+        "low": "#2563eb",
+        "medium": "#ca8a04",
+        "high": "#ea580c",
+        "critical": "#dc2626",
+    },
+}
 
 
 def _count(value: Any) -> float:
@@ -30,9 +44,9 @@ def _has_log_data(stats: Mapping[str, Any], top_ips: Mapping[str, float]) -> boo
     return any(log_counts.values()) or bool(top_ips) or any(timeline_counts.values())
 
 
-def _style_axis(axis, text_color: str, grid_color: str) -> None:
+def _style_axis(axis, text_color: str, grid_color: str, font_scale: float) -> None:
     axis.set_facecolor(axis.figure.get_facecolor())
-    axis.tick_params(colors=text_color)
+    axis.tick_params(colors=text_color, labelsize=10 * font_scale)
     axis.xaxis.label.set_color(text_color)
     axis.yaxis.label.set_color(text_color)
     axis.title.set_color(text_color)
@@ -42,19 +56,27 @@ def _style_axis(axis, text_color: str, grid_color: str) -> None:
     axis.set_axisbelow(True)
 
 
-def create_stats_figure(stats: Any, dark_mode: bool = True) -> Figure:
+def create_stats_figure(
+    stats: Any, dark_mode: bool = True, font_scale: float = 1.0
+) -> Figure:
     """Create an embeddable two-panel figure from ``compute_log_stats`` data."""
     data = stats if isinstance(stats, Mapping) else {}
     dark = bool(dark_mode)
+    try:
+        scale = float(font_scale)
+    except (TypeError, ValueError):
+        scale = 1.0
+    if not isfinite(scale) or scale <= 0:
+        scale = 1.0
+    scale = min(2.0, max(0.5, scale))
     background = "#1f2937" if dark else "#ffffff"
     text_color = "#f3f4f6" if dark else "#1f2937"
     grid_color = "#4b5563" if dark else "#d1d5db"
     ip_color = "#60a5fa" if dark else "#2563eb"
-    severity_colors = (
-        ("#93c5fd", "#facc15", "#fb923c", "#f87171")
-        if dark
-        else ("#2563eb", "#ca8a04", "#ea580c", "#dc2626")
-    )
+    severity_colors = [
+        SEVERITY_COLORS["dark" if dark else "light"][severity]
+        for severity in _SEVERITIES
+    ]
 
     figure = Figure(figsize=(10, 4.5), facecolor=background)
     ip_axis, severity_axis = figure.subplots(1, 2)
@@ -63,7 +85,7 @@ def create_stats_figure(stats: Any, dark_mode: bool = True) -> Figure:
     severity_values = [severity_counts.get(severity, 0) for severity in _SEVERITIES]
 
     for axis in (ip_axis, severity_axis):
-        _style_axis(axis, text_color, grid_color)
+        _style_axis(axis, text_color, grid_color, scale)
 
     if not _has_log_data(data, top_ips):
         for axis in (ip_axis, severity_axis):
@@ -75,12 +97,12 @@ def create_stats_figure(stats: Any, dark_mode: bool = True) -> Figure:
             ha="center",
             va="center",
             color=text_color,
-            fontsize=14,
+            fontsize=14 * scale,
         )
         return figure
 
-    ip_axis.set_title("Top Source IPs by Event Count")
-    ip_axis.set_xlabel("Events")
+    ip_axis.set_title("Top Source IPs by Event Count", fontsize=12 * scale)
+    ip_axis.set_xlabel("Events", fontsize=10 * scale)
     if top_ips:
         ordered_ips: List[Tuple[str, float]] = sorted(
             top_ips.items(), key=lambda item: (-item[1], item[0])
@@ -100,11 +122,12 @@ def create_stats_figure(stats: Any, dark_mode: bool = True) -> Figure:
             ha="center",
             va="center",
             color=text_color,
+            fontsize=10 * scale,
             transform=ip_axis.transAxes,
         )
 
-    severity_axis.set_title("Matches by Severity")
-    severity_axis.set_ylabel("Matches")
+    severity_axis.set_title("Matches by Severity", fontsize=12 * scale)
+    severity_axis.set_ylabel("Matches", fontsize=10 * scale)
     if any(severity_values):
         severity_axis.bar(
             list(_SEVERITIES), severity_values, color=severity_colors
@@ -118,6 +141,7 @@ def create_stats_figure(stats: Any, dark_mode: bool = True) -> Figure:
             ha="center",
             va="center",
             color=text_color,
+            fontsize=10 * scale,
             transform=severity_axis.transAxes,
         )
 

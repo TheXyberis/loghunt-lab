@@ -7,7 +7,13 @@ from src.generator import generate_logs
 
 @pytest.mark.parametrize(
     "scenario",
-    ["ssh_bruteforce", "port_scan", "web_attack"],
+    [
+        "ssh_bruteforce",
+        "port_scan",
+        "web_attack",
+        "sudo_activity",
+        "cron_errors",
+    ],
 )
 def test_scenario_generation_is_deterministic(scenario):
     first_logs, first_metadata = generate_logs(scenario, seed=17)
@@ -62,6 +68,34 @@ def test_web_attack_logs_include_normal_requests_and_attack_probes():
     assert any("/../" in line and re.search(r'"\s+(403|404|500)\s+', line) for line in lines)
     assert metadata["attack_count"] >= 2
     assert all(metadata["attacker_ip"] in line for line in lines if "UNION" in line or "/../" in line)
+
+
+def test_sudo_activity_logs_contrast_routine_and_suspicious_privileged_commands():
+    lines, metadata = generate_logs("sudo_activity", seed=23)
+
+    suspicious_lines = [
+        line for line in lines if metadata["suspicious_command"] in line
+    ]
+
+    assert metadata["suspicious_user"]
+    assert len(suspicious_lines) == 1
+    assert f"sudo: {metadata['suspicious_user']} :" in suspicious_lines[0]
+    assert any("COMMAND=/usr/bin/systemctl status nginx" in line for line in lines)
+    assert all(line.startswith(("Jan ", "Feb ")) for line in lines)
+
+
+def test_cron_error_logs_include_failed_job_and_normal_cron_activity():
+    lines, metadata = generate_logs("cron_errors", seed=24)
+
+    error_lines = [line for line in lines if "(backup) CMDOUT" in line]
+
+    assert metadata["failed_user"]
+    assert metadata["failed_command"]
+    assert len(error_lines) == metadata["error_count"]
+    assert any(metadata["error_reason"] in line for line in error_lines)
+    assert all(f"({metadata['failed_user']})" in line for line in error_lines)
+    assert any("CROND" in line and "CMD (" in line for line in lines)
+    assert any("No MTA installed" in line for line in lines)
 
 
 def test_unknown_scenario_is_rejected():
