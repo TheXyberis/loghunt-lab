@@ -8,6 +8,7 @@ from src.gui import (
     _filter_rules,
     _investigation_details_text,
     _investigation_list_label,
+    _log_page_bounds,
     _match_severities,
     _normalize_text_scale,
     _parse_log_lines,
@@ -44,6 +45,13 @@ def test_log_format_detection_rejects_unrecognized_input():
 def test_new_generated_scenarios_are_available_in_the_gui():
     assert gui._SCENARIO_LABELS["sudo_activity"] == "Sudo Activity"
     assert gui._SCENARIO_LABELS["cron_errors"] == "Cron Errors"
+
+
+def test_log_page_bounds_cover_large_logs_and_clamp_page_selection():
+    assert _log_page_bounds(0, 0) == (0, 0, 1, 0)
+    assert _log_page_bounds(1001, 0) == (0, 500, 3, 0)
+    assert _log_page_bounds(1001, 1) == (500, 1000, 3, 1)
+    assert _log_page_bounds(1001, 8) == (1000, 1001, 3, 2)
 
 
 def test_generate_scenario_parses_every_scenario_from_the_menu():
@@ -204,6 +212,7 @@ def test_quest_progress_starts_fresh_after_restart(tmp_path, monkeypatch):
     app.quest_progress = FakeWidget()
     app.quest_progress_label = FakeWidget()
     app.current_scenario = quest.scenario
+    app.ground_truth = {"scenario": quest.scenario, "attacker_ip": "203.0.113.42"}
     app.dark_mode = True
 
     app._refresh_quest_view()
@@ -254,6 +263,7 @@ def test_completed_quest_can_be_replayed_without_revealing_saved_answer(monkeypa
     app.quest_progress = FakeWidget()
     app.quest_progress_label = FakeWidget()
     app.current_scenario = quest.scenario
+    app.ground_truth = {"scenario": quest.scenario, "attacker_ip": "203.0.113.42"}
     app.dark_mode = True
 
     def get_quest_progress(quest_id):
@@ -289,7 +299,6 @@ def test_completed_quest_can_be_replayed_without_revealing_saved_answer(monkeypa
         "record_quest_attempt",
         lambda *args: recorded_attempts.append(args) or True,
     )
-    app.ground_truth = {}
     app.raw_lines = []
 
     app._check_answer()

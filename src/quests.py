@@ -1,5 +1,7 @@
 """Built-in log investigation quests and answer checking."""
 
+import re
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple, Union
 
@@ -251,6 +253,191 @@ def _expected_answer(quest: Quest, ground_truth: Dict[str, Any]) -> Any:
     return value
 
 
+def quest_is_available(quest: Quest, ground_truth: Dict[str, Any]) -> bool:
+    """Return whether the supplied log data contains this quest's answer."""
+    if not isinstance(ground_truth, dict):
+        return False
+    scenario = ground_truth.get("scenario")
+    if scenario is None and quest.id not in ground_truth.get("available_quests", ()):
+        return False
+    return (
+        (scenario is None or scenario == quest.scenario)
+        and _expected_answer(quest, ground_truth) is not None
+    )
+
+
+def derive_imported_quest_data(events: List[Any]) -> Dict[str, Any]:
+    """Derive only answers supported by evidence in an imported log file."""
+    truth: Dict[str, Any] = {}
+    available_quests = set()
+    event_positions = {id(event): index for index, event in enumerate(events)}
+    auth_events = [event for event in events if getattr(event, "log_type", None) == "auth"]
+    ufw_events = [event for event in events if getattr(event, "log_type", None) == "ufw"]
+    nginx_events = [event for event in events if getattr(event, "log_type", None) == "nginx"]
+
+    failed_by_ip = Counter(
+        event.source_ip
+        for event in auth_events
+        if event.source_ip and "failed password" in event.raw_line.casefold()
+    )
+    if failed_by_ip:
+        attacker_ip, failed_count = failed_by_ip.most_common(1)[0]
+        truth.update(attacker_ip=attacker_ip, failed_count=failed_count)
+        available_quests.update(("ssh-attacker-ip", "ssh-failed-count"))
+        accepted = [
+            event
+            for event in auth_events
+            if event.source_ip == attacker_ip
+            and "accepted password" in event.raw_line.casefold()
+        ]
+        for event in accepted:
+            timestamp = re.match(
+                r"^([A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})",
+                event.raw_line,
+            )
+            if timestamp:
+                truth["first_success_time"] = timestamp.group(1)
+                available_quests.add("ssh-first-success-time")
+                break
+
+    suspicious_sudo_records = []
+    for event in auth_events:
+        line = event.raw_line
+        if "sudo:" not in line.casefold() or "command=" not in line.casefold():
+            continue
+        command_match = re.search(r"\bCOMMAND=(.*)$", line, re.IGNORECASE)
+        command = command_match.group(1).strip() if command_match else ""
+        if "/etc/shadow" not in command.casefold():
+            continue
+        user_match = re.search(r"\bsudo:\s*(\S+)\s*:", line, re.IGNORECASE)
+        if user_match and command:
+            suspicious_sudo_records.append((user_match.group(1), command, event))
+    if suspicious_sudo_records:
+        user, command, _event = suspicious_sudo_records[0]
+        truth.update(
+            suspicious_user=user,
+            suspicious_command=command,
+        )
+        available_quests.update(("suspicious-sudo-user", "suspicious-sudo-command"))
+        successful_logins = [
+            event
+            for event in auth_events
+            if event.source_ip == truth.get("attacker_ip")
+            and "accepted password" in event.raw_line.casefold()
+        ]
+        if successful_logins:
+            first_success_position = min(
+                event_positions[id(event)] for event in successful_logins
+            )
+            following_sudo = next(
+                (
+                    record
+                    for record in suspicious_sudo_records
+                    if event_positions[id(record[2])] > first_success_position
+                ),
+                None,
+            )
+            if following_sudo is not None:
+                truth["sudo_command"] = following_sudo[1]
+                available_quests.add("ssh-sudo-command")
+
+    cron_commands = defaultdict(list)
+    cron_output = defaultdict(list)
+    for event in auth_events:
+        line = event.raw_line
+        command_match = re.search(r"\(([^)]+)\)\s+CMD\s+\((.*)\)\s*$", line)
+        output_match = re.search(r"\(([^)]+)\)\s+CMDOUT\s+\((.*)\)\s*$", line)
+        if command_match:
+            cron_commands[command_match.group(1)].append(command_match.group(2))
+        elif output_match:
+            cron_output[output_match.group(1)].append(output_match.group(2))
+    error_markers = (
+        "no space left",
+        "permission denied",
+        "not found",
+        "error",
+        "failed",
+        "cannot",
+        "unable",
+        "denied",
+    )
+    for user, outputs in cron_output.items():
+        error = next(
+            (line for line in outputs if any(marker in line.casefold() for marker in error_markers)),
+            None,
+        )
+        if error and cron_commands.get(user):
+            truth.update(
+                failed_user=user,
+                failed_command=cron_commands[user][0],
+                error_reason=error,
+            )
+            available_quests.update(
+                ("cron-failed-user", "cron-failed-command", "cron-failed-reason")
+            )
+            break
+
+    blocked_by_ip = Counter(
+        event.source_ip
+        for event in ufw_events
+        if event.source_ip and "[ufw block]" in event.raw_line.casefold()
+    )
+    if blocked_by_ip:
+        scanner_ip, _blocked_count = blocked_by_ip.most_common(1)[0]
+        blocked = [
+            event
+            for event in ufw_events
+            if event.source_ip == scanner_ip
+            and "[ufw block]" in event.raw_line.casefold()
+        ]
+        ports = {
+            int(match.group(1))
+            for event in blocked
+            for match in [re.search(r"\bDPT=(\d+)\b", event.raw_line)]
+            if match
+        }
+        if ports:
+            truth.update(attacker_ip=scanner_ip, scanned_ports=sorted(ports))
+            available_quests.update(("port-scan-count", "port-scan-attacker-ip"))
+        timestamps = [event.timestamp for event in blocked if event.timestamp is not None]
+        if timestamps:
+            truth["scan_duration_seconds"] = int(
+                (max(timestamps) - min(timestamps)).total_seconds()
+            )
+            available_quests.add("port-scan-duration")
+
+    suspicious_web = []
+    for event in nginx_events:
+        line = event.raw_line
+        if not re.search(r"\bUNION\b|%20union|%27|\.\./|%2e%2e", line, re.IGNORECASE):
+            continue
+        request = re.search(r'"[A-Z]+\s+(\S+)(?:\s+HTTP/[^" ]+)?"', line)
+        status = re.search(r'"\s+(\d{3})\s+', line)
+        if event.source_ip and request:
+            suspicious_web.append(
+                (event.source_ip, request.group(1), int(status.group(1)) if status else None,
+                 bool(re.search(r"\bUNION\b|%20union|%27", request.group(1), re.IGNORECASE)))
+            )
+    if suspicious_web:
+        web_ip_counts = Counter(item[0] for item in suspicious_web)
+        attacker_ip, _attack_count = web_ip_counts.most_common(1)[0]
+        attacker_probes = [item for item in suspicious_web if item[0] == attacker_ip]
+        sql_probes = [item for item in attacker_probes if item[3]]
+        ordered_probes = sql_probes + [item for item in attacker_probes if not item[3]]
+        truth["attacker_ip"] = attacker_ip
+        truth["attack_paths"] = [item[1] for item in ordered_probes]
+        available_quests.add("web-probe-ip")
+        if sql_probes and sql_probes[0][2] is not None:
+            truth["sql_injection_status"] = sql_probes[0][2]
+            available_quests.add("web-sqli-status")
+
+    if available_quests:
+        truth["available_quests"] = [
+            quest.id for quest in BUILT_IN_QUESTS if quest.id in available_quests
+        ]
+    return truth
+
+
 def expected_answer_format(quest: Quest) -> str:
     """Return a short format example for the selected quest's answer."""
     if quest.answer_type == "timestamp":
@@ -386,7 +573,8 @@ def build_quest_debrief(
     resolved_quest = get_quest(quest) if isinstance(quest, str) else quest
     if not isinstance(resolved_quest, Quest) or not isinstance(ground_truth, dict):
         return "Review unavailable. Generate the matching scenario to load its answer and evidence."
-    if ground_truth.get("scenario") != resolved_quest.scenario:
+    scenario = ground_truth.get("scenario")
+    if scenario is not None and scenario != resolved_quest.scenario:
         return "Review unavailable. Generate the matching scenario to load its answer and evidence."
 
     expected = _expected_answer(resolved_quest, ground_truth)

@@ -7,7 +7,11 @@ from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 from datetime import date, datetime
 from pathlib import Path
+import textwrap
 from typing import Any, Dict, Iterable, List, Tuple
+
+from matplotlib.backends.backend_pdf import PdfPages
+from matplotlib.figure import Figure
 
 from src.models import DetectionRule, ValidationError
 
@@ -278,6 +282,103 @@ def export_report_markdown(report_data: Any, filepath: Any) -> str:
         return f"Markdown incident report exported successfully to {path}."
     except (OSError, TypeError, ValueError) as error:
         return _error_message("Markdown report", error)
+
+
+def _pdf_report_lines(report_data: Any) -> List[str]:
+    report = _report_mapping(report_data)
+    title = _text(report.get("title") or "Incident Report")
+    lines = [title, "=" * min(len(title), 80), ""]
+    source_name = report.get("source_name")
+    if source_name is not None:
+        lines.append(f"Source: {_text(source_name)}")
+    created_at = report.get("created_at")
+    if created_at is not None:
+        lines.append(f"Created: {_text(created_at)}")
+    lines.extend(("", "Summary", "-------"))
+    summary = report.get("summary", report.get("summary_note"))
+    lines.extend(textwrap.wrap(_text(summary or "No summary provided."), 100) or [""])
+    lines.extend(("", f"Events analyzed: {_text(report.get('events_count', ''))}"))
+    lines.append(f"Rule findings: {_text(report.get('findings_count', ''))}")
+
+    counts_by_type = report.get("counts_by_log_type", {})
+    if isinstance(counts_by_type, Mapping) and counts_by_type:
+        lines.extend(("", "Events by log type", "------------------"))
+        lines.extend(f"{_text(log_type)}: {_text(count)}" for log_type, count in counts_by_type.items())
+
+    lines.extend(("", "Top Source IPs", "---------------"))
+    ip_rows = _top_ip_rows(report.get("top_source_ips", report.get("top_ips", {})))
+    lines.extend(
+        (f"{ip}: {count}" for ip, count in ip_rows)
+        if ip_rows
+        else ("None recorded.",)
+    )
+
+    lines.extend(("", "Matched Rules", "-------------"))
+    matches = _items(report.get("matched_rules", report.get("matches", [])))
+    if not matches:
+        lines.append("None recorded.")
+    for match in matches:
+        event = _value(match, "event", {})
+        timestamp = _text(_value(event, "timestamp"))
+        source_ip = _text(_value(event, "source_ip"))
+        details = " | ".join(
+            value
+            for value in (
+                _text(_value(match, "severity")),
+                _text(_value(match, "rule_name")),
+                timestamp,
+                source_ip,
+            )
+            if value
+        )
+        lines.extend(textwrap.wrap(f"- {details}", 100) or ["-"])
+        raw_line = _text(_value(event, "raw_line"))
+        if raw_line:
+            lines.extend(textwrap.wrap(f"  {raw_line}", 96) or ["  "])
+
+    lines.extend(("", "Timeline Notes", "--------------"))
+    lines.extend(_timeline_lines(report) or ["No timeline notes recorded."])
+    return [wrapped for line in lines for wrapped in (textwrap.wrap(line, 100) or [""])]
+
+
+def export_report_pdf(report_data: Any, filepath: Any) -> str:
+    """Write a paginated, printable incident report as a PDF document."""
+    try:
+        lines = _pdf_report_lines(report_data)
+        path = Path(filepath)
+        page_line_count = 48
+        with PdfPages(path) as pdf:
+            for start in range(0, max(1, len(lines)), page_line_count):
+                page_lines = lines[start : start + page_line_count]
+                figure = Figure(figsize=(8.27, 11.69), facecolor="white")
+                axis = figure.add_axes((0.08, 0.06, 0.84, 0.88))
+                axis.set_axis_off()
+                axis.text(
+                    0,
+                    1,
+                    "\n".join(page_lines),
+                    va="top",
+                    ha="left",
+                    fontsize=8.5,
+                    family="DejaVu Sans",
+                    color="#172033",
+                    linespacing=1.35,
+                    wrap=True,
+                )
+                axis.text(
+                    1,
+                    -0.035,
+                    f"Page {start // page_line_count + 1}",
+                    va="bottom",
+                    ha="right",
+                    fontsize=8,
+                    color="#64748b",
+                )
+                pdf.savefig(figure)
+                figure.clear()
+        return f"PDF incident report exported successfully to {path}."
+    except (OSError, TypeError, ValueError, RuntimeError) as error:
+        return _error_message("PDF report", error)
 
 
 def _normalize_rule(rule_data: Any, index: int) -> DetectionRule:

@@ -1,11 +1,32 @@
 """Database connection and initialization responsibilities."""
 
+import os
 import sqlite3
+import sys
 from pathlib import Path
 from typing import Optional
 
 
-DATABASE_PATH = Path(__file__).resolve().parent.parent / "data" / "loghunt.db"
+def _default_database_path(
+    platform_name: Optional[str] = None,
+    app_data: Optional[str] = None,
+    home: Optional[Path] = None,
+) -> Path:
+    """Choose a writable per-user database path on Windows."""
+    if platform_name is None:
+        platform_name = sys.platform
+    if platform_name == "win32":
+        roaming_data = (
+            app_data if app_data is not None else os.environ.get("APPDATA", "")
+        )
+        if roaming_data:
+            return Path(roaming_data) / "LogHunt Lab" / "loghunt.db"
+        user_home = Path.home() if home is None else Path(home)
+        return user_home / "AppData" / "Roaming" / "LogHunt Lab" / "loghunt.db"
+    return Path(__file__).resolve().parent.parent / "data" / "loghunt.db"
+
+
+DATABASE_PATH = _default_database_path()
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS detection_rules (

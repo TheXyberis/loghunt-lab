@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from src.exporter import (
     export_matches_csv,
+    export_report_pdf,
     export_report_json,
     export_report_markdown,
     export_rules_json,
@@ -74,6 +75,37 @@ def test_export_report_json_serializes_datetime_and_markdown_sections(tmp_path):
     assert "## Top Source IPs" in markdown
     assert "## Matched Rules" in markdown
     assert "## Timeline Notes" in markdown
+
+
+def test_export_report_pdf_creates_a_readable_multipage_pdf(tmp_path):
+    report = {
+        "title": "SSH investigation",
+        "source_name": "auth.log",
+        "summary": "Repeated failures followed by a successful login.",
+        "events_count": 2,
+        "findings_count": 1,
+        "top_source_ips": {"203.0.113.8": 9},
+        "matched_rules": [_sample_match()],
+        "timeline_notes": [
+            {"timestamp": f"2025-01-15T09:{minute:02d}:00", "note": "activity"}
+            for minute in range(90)
+        ],
+    }
+    filepath = tmp_path / "report.pdf"
+
+    message = export_report_pdf(report, filepath)
+
+    pdf = filepath.read_bytes()
+    assert "exported" in message.lower()
+    assert pdf.startswith(b"%PDF-")
+    assert b"/Type /Page" in pdf
+    assert len(pdf) > 1000
+
+
+def test_export_report_pdf_returns_a_clear_file_error(tmp_path):
+    missing_parent = tmp_path / "missing" / "report.pdf"
+
+    assert "could not export" in export_report_pdf({}, missing_parent).lower()
 
 
 def test_export_and_import_rules_json_round_trip_complete_schema(tmp_path):

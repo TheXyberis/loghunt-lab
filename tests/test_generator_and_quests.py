@@ -4,7 +4,14 @@ import pytest
 
 from src.generator import generate_logs
 from src.parsers import parse_auth_log, parse_nginx_log, parse_ufw_log
-from src.quests import build_quest_debrief, check_quest_answer, get_quest
+from src.quests import (
+    BUILT_IN_QUESTS,
+    build_quest_debrief,
+    check_quest_answer,
+    derive_imported_quest_data,
+    get_quest,
+    quest_is_available,
+)
 
 
 @pytest.mark.parametrize(
@@ -102,3 +109,88 @@ def test_new_syslog_scenarios_parse_and_verify_quest_evidence(scenario, quest_id
         assert check_quest_answer(quest, answer, ground_truth)[0]
         review = build_quest_debrief(quest, ground_truth, lines)
         assert "Evidence in source log" in review
+
+
+@pytest.mark.parametrize(
+    ("scenario", "parser", "quest_answers"),
+    [
+        (
+            "ssh_bruteforce",
+            parse_auth_log,
+            {
+                "ssh-attacker-ip": "attacker_ip",
+                "ssh-failed-count": "failed_count",
+                "ssh-first-success-time": "first_success_time",
+                "ssh-sudo-command": "sudo_command",
+                "suspicious-sudo-user": "suspicious_user",
+                "suspicious-sudo-command": "suspicious_command",
+            },
+        ),
+        (
+            "port_scan",
+            parse_ufw_log,
+            {
+                "port-scan-count": "scanned_ports",
+                "port-scan-attacker-ip": "attacker_ip",
+                "port-scan-duration": "scan_duration_seconds",
+            },
+        ),
+        (
+            "web_attack",
+            parse_nginx_log,
+            {
+                "web-probe-ip": "attacker_ip",
+                "web-sqli-status": "sql_injection_status",
+            },
+        ),
+        (
+            "sudo_activity",
+            parse_auth_log,
+            {
+                "suspicious-sudo-user": "suspicious_user",
+                "suspicious-sudo-command": "suspicious_command",
+            },
+        ),
+        (
+            "cron_errors",
+            parse_auth_log,
+            {
+                "cron-failed-user": "failed_user",
+                "cron-failed-command": "failed_command",
+                "cron-failed-reason": "error_reason",
+            },
+        ),
+    ],
+)
+def test_imported_logs_derive_quest_answers_and_evidence(
+    scenario, parser, quest_answers
+):
+    lines, _generated_truth = generate_logs(scenario, seed=103)
+    events = parser(lines)
+
+    imported_truth = derive_imported_quest_data(events)
+
+    assert "scenario" not in imported_truth
+    assert {
+        quest.id for quest in BUILT_IN_QUESTS if quest_is_available(quest, imported_truth)
+    } == set(quest_answers)
+    for quest_id, answer_key in quest_answers.items():
+        answer = imported_truth[answer_key]
+        if quest_id == "port-scan-count":
+            answer = len(set(answer))
+        quest = get_quest(quest_id)
+        assert check_quest_answer(quest, answer, imported_truth)[0]
+        assert "Evidence in source log" in build_quest_debrief(
+            quest, imported_truth, lines
+        )
+
+
+def test_imported_logs_without_attack_evidence_do_not_invent_quest_answers():
+    lines = [
+        "Jan 15 09:00:00 host sshd[1234]: Accepted publickey for learner "
+        "from 192.0.2.10 port 54321 ssh2"
+    ]
+
+    imported_truth = derive_imported_quest_data(parse_auth_log(lines))
+
+    assert imported_truth == {}

@@ -1,4 +1,5 @@
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -116,3 +117,23 @@ def test_database_errors_are_handled_gracefully(monkeypatch):
     assert db.init_db() is False
     assert db.get_setting("theme", "dark") == "dark"
     assert db.set_setting("theme", "light") is False
+
+
+def test_default_database_path_uses_windows_appdata(tmp_path):
+    roaming_data = tmp_path / "Roaming"
+
+    assert db._default_database_path(
+        platform_name="win32", app_data=str(roaming_data), home=tmp_path
+    ) == roaming_data / "LogHunt Lab" / "loghunt.db"
+
+
+def test_default_database_path_falls_back_to_windows_profile(tmp_path):
+    assert db._default_database_path(
+        platform_name="win32", app_data="", home=tmp_path
+    ) == tmp_path / "AppData" / "Roaming" / "LogHunt Lab" / "loghunt.db"
+
+
+def test_default_database_path_keeps_linux_database_in_project(tmp_path):
+    expected = Path(db.__file__).resolve().parent.parent / "data" / "loghunt.db"
+
+    assert db._default_database_path(platform_name="linux", home=tmp_path) == expected

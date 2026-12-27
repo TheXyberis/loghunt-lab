@@ -27,8 +27,10 @@ from src.quests import (
     BUILT_IN_QUESTS,
     build_quest_debrief,
     check_quest_answer,
+    derive_imported_quest_data,
     expected_answer_format,
     quest_difficulty_label,
+    quest_is_available,
 )
 
 
@@ -45,6 +47,8 @@ _SEVERITIES = ("low", "medium", "high", "critical")
 _MIN_TEXT_SCALE = 0.8
 _MAX_TEXT_SCALE = 1.6
 _TEXT_SCALE_STEP = 0.1
+_LOG_PAGE_SIZE = 500
+_LOG_SEARCH_DELAY_MS = 180
 
 
 def _parse_log_lines(lines: List[str]) -> Tuple[Optional[str], List[LogEvent]]:
@@ -79,6 +83,18 @@ def _quest_completion_summary(completed_states: List[bool]) -> Tuple[float, int,
     total = len(completed_states)
     completed = sum(completed_states)
     return (completed / total if total else 0.0, completed, total)
+
+
+def _log_page_bounds(
+    item_count: int, page_index: int, page_size: int = _LOG_PAGE_SIZE
+) -> Tuple[int, int, int, int]:
+    """Return the clamped slice bounds, page count, and selected page."""
+    item_count = max(0, item_count)
+    page_size = max(1, page_size)
+    page_count = max(1, (item_count + page_size - 1) // page_size)
+    page_index = min(max(0, page_index), page_count - 1)
+    start = min(item_count, page_index * page_size)
+    return start, min(item_count, start + page_size), page_count, page_index
 
 
 def _event_source_line_numbers(
@@ -283,6 +299,9 @@ class LogHuntApp(ctk.CTk):
         self._chart_canvas: Optional[FigureCanvasTkAgg] = None
         self._rules_cache: List[DetectionRule] = []
         self._rule_search_after_id = None
+        self._log_search_after_id = None
+        self._log_page_index = 0
+        self._event_line_numbers: Dict[int, int] = {}
 
         if not db.init_db():
             messagebox.showwarning(
@@ -379,14 +398,38 @@ class LogHuntApp(ctk.CTk):
             search_row, placeholder_text="Search text, IP address, or event"
         )
         self.log_search.grid(row=0, column=1, sticky="ew")
-        self.log_search.bind("<KeyRelease>", lambda _event: self._refresh_logs())
+        self.log_search.bind("<KeyRelease>", self._schedule_log_search)
 
         self.log_text = ctk.CTkTextbox(self.logs_tab, wrap="none")
         self.log_text.grid(row=1, column=0, padx=8, sticky="nsew")
+        self.log_text._textbox.bind(
+            "<Button-4>", lambda _event: self._scroll_log_text(-3), add="+"
+        )
+        self.log_text._textbox.bind(
+            "<Button-5>", lambda _event: self._scroll_log_text(3), add="+"
+        )
+        page_controls = ctk.CTkFrame(self.logs_tab, fg_color="transparent")
+        page_controls.grid(row=2, column=0, padx=8, pady=(4, 0), sticky="ew")
+        self.previous_log_page_button = ctk.CTkButton(
+            page_controls,
+            text="Previous",
+            width=100,
+            command=lambda: self._change_log_page(-1),
+        )
+        self.previous_log_page_button.pack(side="left", padx=(0, 8))
+        self.log_page_label = ctk.CTkLabel(page_controls, text="Page 1 of 1")
+        self.log_page_label.pack(side="left", fill="x", expand=True)
+        self.next_log_page_button = ctk.CTkButton(
+            page_controls,
+            text="Next",
+            width=100,
+            command=lambda: self._change_log_page(1),
+        )
+        self.next_log_page_button.pack(side="right", padx=(8, 0))
         self.log_status = ctk.CTkLabel(
             self.logs_tab, text="No log data loaded", anchor="w"
         )
-        self.log_status.grid(row=2, column=0, padx=8, pady=8, sticky="ew")
+        self.log_status.grid(row=3, column=0, padx=8, pady=8, sticky="ew")
 
     def _build_rules_tab(self) -> None:
         self.rules_tab.grid_columnconfigure(0, weight=1)
@@ -537,6 +580,12 @@ class LogHuntApp(ctk.CTk):
             command=self._export_markdown,
             width=235,
         ).pack(side="left", padx=4)
+        ctk.CTkButton(
+            export_bar,
+            text="Save report (PDF)",
+            command=self._export_pdf,
+            width=150,
+        ).pack(side="left", padx=4)
         self.report_status = ctk.CTkLabel(export_bar, text="", anchor="w")
         self.report_status.pack(side="left", padx=12, fill="x", expand=True)
         ctk.CTkLabel(
@@ -544,7 +593,7 @@ class LogHuntApp(ctk.CTk):
             text=(
                 "CSV: open matching events in a spreadsheet  |  "
                 "JSON: structured report data  |  "
-                "Markdown: readable text report"
+                "Markdown: editable text report  |  PDF: printable report"
             ),
             anchor="w",
             text_color="#9ca3af" if self.dark_mode else "#6b7280",
@@ -647,7 +696,10 @@ class LogHuntApp(ctk.CTk):
                 parent=self,
             )
             return
-        self._set_log_data(events, lines, Path(filepath).name, log_type, {})
+        imported_truth = derive_imported_quest_data(events)
+        self._set_log_data(
+            events, lines, Path(filepath).name, log_type, imported_truth
+        )
 
     def _generate_scenario(self) -> None:
         label = self.scenario_menu.get()
@@ -681,6 +733,12 @@ class LogHuntApp(ctk.CTk):
         self.source_name = source_name
         self.ground_truth = ground_truth
         self.current_scenario = ground_truth.get("scenario")
+        self._log_page_index = 0
+        self._event_line_numbers = _event_source_line_numbers(events, lines)
+        if self._log_search_after_id is not None:
+            self.after_cancel(self._log_search_after_id)
+            self._log_search_after_id = None
+        self.log_search.delete(0, "end")
         self._run_rules()
         self.tabs.set("Logs")
         self.log_status.configure(
@@ -703,12 +761,24 @@ class LogHuntApp(ctk.CTk):
             return
         search = self.log_search.get().strip().casefold()
         match_severities = _match_severities(self.matches)
-        visible_events = [
-            event
-            for event in self.events
-            if not search or search in event.raw_line.casefold()
-        ]
-        source_line_numbers = _event_source_line_numbers(self.events, self.raw_lines)
+        if search:
+            visible_indices = [
+                index
+                for index, event in enumerate(self.events)
+                if search in event.raw_line.casefold()
+            ]
+            visible_count = len(visible_indices)
+        else:
+            visible_indices = None
+            visible_count = len(self.events)
+        page_start, page_end, page_count, self._log_page_index = _log_page_bounds(
+            visible_count, self._log_page_index
+        )
+        page_indices = (
+            visible_indices[page_start:page_end]
+            if visible_indices is not None
+            else range(page_start, page_end)
+        )
         self.log_text.configure(state="normal")
         self.log_text.delete("1.0", "end")
         text_widget = self.log_text._textbox
@@ -718,29 +788,58 @@ class LogHuntApp(ctk.CTk):
             text_widget.tag_configure(
                 f"match_{severity}", background=background, foreground=foreground
             )
-        for event in visible_events:
-            line_number = source_line_numbers.get(id(event), "?")
+        for event_index in page_indices:
+            event = self.events[event_index]
+            line_number = self._event_line_numbers.get(id(event), "?")
             prefix = (
                 f"Line {line_number}  "
                 f"{event.timestamp.isoformat(sep=' ') if event.timestamp else 'Unknown time'}  "
                 f"[{event.log_type}]  {event.source_ip or '-'}  "
             )
-            start = self.log_text.index("end-1c")
+            text_start = self.log_text.index("end-1c")
             self.log_text.insert("end", prefix + event.raw_line + "\n")
             severity = match_severities.get(id(event))
             if severity is not None:
                 end = self.log_text.index("end-1c")
-                text_widget.tag_add(f"match_{severity}", start, end)
+                text_widget.tag_add(f"match_{severity}", text_start, end)
         self.log_text.configure(state="disabled")
 
         if not self.events:
             status = "No log data loaded"
         else:
             status = (
-                f"Showing {len(visible_events)} of {len(self.events)} events | "
+                f"Showing {page_start + 1 if visible_count else 0}-{page_end} of "
+                f"{visible_count} matching events ({len(self.events)} total) | "
                 f"{len(self.matches)} rule matches | {self.source_name}"
             )
         self.log_status.configure(text=status)
+        self.log_page_label.configure(text=f"Page {self._log_page_index + 1} of {page_count}")
+        self.previous_log_page_button.configure(
+            state="normal" if self._log_page_index > 0 else "disabled"
+        )
+        self.next_log_page_button.configure(
+            state="normal" if self._log_page_index + 1 < page_count else "disabled"
+        )
+
+    def _schedule_log_search(self, _event=None) -> None:
+        if self._log_search_after_id is not None:
+            self.after_cancel(self._log_search_after_id)
+        self._log_search_after_id = self.after(
+            _LOG_SEARCH_DELAY_MS, self._apply_log_search
+        )
+
+    def _apply_log_search(self) -> None:
+        self._log_search_after_id = None
+        self._log_page_index = 0
+        self._refresh_logs()
+
+    def _change_log_page(self, amount: int) -> None:
+        self._log_page_index += amount
+        self._refresh_logs()
+
+    def _scroll_log_text(self, units: int) -> str:
+        self.log_text._textbox.yview_scroll(units, "units")
+        return "break"
 
     def _schedule_rule_search(self, _event=None) -> None:
         if self._rule_search_after_id is not None:
@@ -973,13 +1072,7 @@ class LogHuntApp(ctk.CTk):
             text=f"Expected format: {expected_answer_format(quest)}",
             text_color="#9ca3af" if self.dark_mode else "#6b7280",
         )
-        self.quest_feedback.configure(
-            text=(
-                f"Generate the {_SCENARIO_LABELS[quest.scenario]} scenario to load the evidence for this quest."
-                if self.current_scenario != quest.scenario
-                else "Review the loaded logs and submit your answer."
-            )
-        )
+        available = quest_is_available(quest, getattr(self, "ground_truth", {}))
         progress_by_id = {
             item.id: repository.get_quest_progress(item.id) for item in BUILT_IN_QUESTS
         }
@@ -987,7 +1080,19 @@ class LogHuntApp(ctk.CTk):
         completed = bool(progress and progress.completed)
         attempts = progress.attempts if progress and not completed else 0
         was_disabled = self.quest_answer.cget("state") == "disabled"
-        if completed:
+        if not available:
+            self.quest_answer.configure(state="normal")
+            if was_disabled:
+                self.quest_answer.delete(0, "end")
+            self.check_answer_button.configure(state="disabled")
+            self.quest_feedback.configure(
+                text=(
+                    f"Generate the {_SCENARIO_LABELS[quest.scenario]} scenario, or import a log "
+                    "containing evidence for this quest."
+                ),
+                text_color="#9ca3af" if self.dark_mode else "#6b7280",
+            )
+        elif completed:
             self.quest_answer.configure(state="normal")
             self.check_answer_button.configure(state="normal")
             self.quest_feedback.configure(
@@ -1001,8 +1106,8 @@ class LogHuntApp(ctk.CTk):
             self.check_answer_button.configure(state="normal")
             self.quest_feedback.configure(
                 text=(
-                    f"Generate the {_SCENARIO_LABELS[quest.scenario]} scenario to load the evidence for this quest."
-                    if self.current_scenario != quest.scenario
+                    "Imported log: answer using the evidence found in this file."
+                    if self.current_scenario is None
                     else "Review the loaded logs and submit your answer."
                 ),
                 text_color=("#9ca3af" if self.dark_mode else "#6b7280"),
@@ -1021,7 +1126,9 @@ class LogHuntApp(ctk.CTk):
 
     def _check_answer(self) -> None:
         quest = self._selected_quest()
-        if quest is None:
+        if quest is None or not quest_is_available(
+            quest, getattr(self, "ground_truth", {})
+        ):
             return
         answer = self.quest_answer.get().strip()
         is_correct, feedback = check_quest_answer(quest, answer, self.ground_truth)
@@ -1137,6 +1244,12 @@ class LogHuntApp(ctk.CTk):
         self.source_name = investigation.source_name
         self.ground_truth = {}
         self.current_scenario = None
+        self._log_page_index = 0
+        self._event_line_numbers = _event_source_line_numbers(self.events, self.raw_lines)
+        if self._log_search_after_id is not None:
+            self.after_cancel(self._log_search_after_id)
+            self._log_search_after_id = None
+        self.log_search.delete(0, "end")
         self.stats = compute_log_stats(self.events, self.matches)
         self._refresh_logs()
         self._refresh_analytics()
@@ -1240,6 +1353,16 @@ class LogHuntApp(ctk.CTk):
             self._show_export_result(
                 exporter.export_report_markdown(self._report_data(), filepath)
             )
+
+    def _export_pdf(self) -> None:
+        filepath = filedialog.asksaveasfilename(
+            parent=self,
+            title="Save Printable Investigation Report (PDF)",
+            defaultextension=".pdf",
+            filetypes=[("PDF report", "*.pdf")],
+        )
+        if filepath:
+            self._show_export_result(exporter.export_report_pdf(self._report_data(), filepath))
 
     def _show_export_result(self, message: str) -> None:
         self.report_status.configure(text=message)

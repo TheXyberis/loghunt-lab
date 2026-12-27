@@ -1,5 +1,7 @@
 # LogHunt Lab
 
+**Languages:** English | [Polski](README.pl.md)
+
 LogHunt Lab is a lightweight, offline desktop trainer for learning defensive log analysis. Security and system-administration learners often need to investigate SSH authentication, web-server, and firewall logs, while full SIEM platforms can be too resource-intensive and complex for a beginner's laptop. LogHunt Lab brings realistic practice data, guided investigation quests, and basic analysis tools together in one local application.
 
 ## Who is it for?
@@ -10,12 +12,22 @@ The application is intended for students and beginners learning Linux system adm
 
 - Generate repeatable synthetic scenarios for SSH brute force, UFW port scanning, nginx web attacks, suspicious sudo activity, and cron job errors.
 - Import and parse supported `auth.log`/SSH, nginx access, and UFW log files.
-- Search loaded logs and highlight events matched by detection rules.
+- Search loaded logs and highlight events matched by detection rules; large logs are paginated and search is debounced to keep the interface responsive.
 - Create, edit, search, filter, import, and export regular-expression detection rules.
-- Work through 14 progressively harder investigation quests across five scenarios, with post-answer explanations, source-line evidence, and saved progress.
+- Work through 14 progressively harder investigation quests across five scenarios; compatible evidence-based quests are also available for imported logs, with explanations and source-line references.
 - Review event and match statistics in embedded charts, with dark and light appearance modes.
-- Save complete investigation snapshots, reopen saved events and matches in the app, and export findings as CSV, JSON, or Markdown reports.
+- Save complete investigation snapshots, reopen saved events and matches in the app, and export findings as CSV, JSON, Markdown, or printable PDF reports.
 - Receive optional Linux desktop notifications when critical rule matches are found.
+
+## How the project addresses the assignment
+
+- **Specific problem:** Beginners need a practical way to learn log investigation without installing and configuring a full SIEM.
+- **Target users:** Students and beginner Linux administrators learning SOC and Blue Team fundamentals.
+- **Practical benefit:** Learners can practice offline with generated or imported logs, get evidence-based feedback, and review their investigations without requiring a server or cloud account.
+- **Core application requirements:** The desktop UI supports log import and analysis, detection-rule CRUD, saved-investigation management, input validation, and local SQLite persistence.
+- **Additional features:** Analytics charts, report exports, dark/light themes, optional notifications, and automated tests.
+
+The application is an educational trainer; generated logs are synthetic and results should not be treated as production security alerts.
 
 ## Tech stack
 
@@ -45,6 +57,18 @@ python main.py
 
 The application creates its local SQLite database at `data/loghunt.db` as needed. New investigations save their events and rule matches so they can be reopened from **Saved Investigations**; older records remain available as summaries. To use desktop notifications, install `notify-send` (provided by Fedora's `libnotify` package); notifications are optional.
 
+## Build a Windows executable
+
+On Windows 10 or 11, install Python 3.12 and run PowerShell from the project directory:
+
+```powershell
+.\build_windows.ps1
+```
+
+The script creates an isolated `.venv-build` environment and builds the single-file `dist\LogHuntLab.exe`. The application stores its SQLite database in `%APPDATA%\LogHunt Lab\loghunt.db`; Linux continues to use `data/loghunt.db`. Windows builds must be made on Windows.
+
+Alternatively, run the **Build Windows executable** workflow from the repository's GitHub Actions tab. Download the `LogHuntLab-windows` artifact after the workflow completes. The executable is unsigned, and optional desktop notifications are currently Linux-only.
+
 ## Run tests
 
 Activate the virtual environment and run the test suite from the project directory:
@@ -58,12 +82,15 @@ pytest
 ```text
 .
 ├── data/                       # Local SQLite database (created as needed)
+├── .github/workflows/          # Windows executable build workflow
+├── build_windows.ps1           # Local Windows one-file build script
 ├── main.py                     # Application entry point
 ├── requirements.txt            # Python dependencies
+├── requirements-build.txt      # Dependencies for Windows packaging
 ├── src/
 │   ├── charts.py               # Matplotlib analytics charts
 │   ├── db.py                   # SQLite initialization and settings
-│   ├── exporter.py             # CSV, JSON, and Markdown exports
+│   ├── exporter.py             # CSV, JSON, Markdown, and PDF exports
 │   ├── generator.py            # Synthetic log scenarios
 │   ├── gui.py                  # CustomTkinter desktop interface
 │   ├── models.py               # Data models and validation
